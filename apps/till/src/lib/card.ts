@@ -16,9 +16,15 @@ export interface CardResult {
   authCode: string | null;
   cardBrand: string | null;
   cardLast4: string | null;
+  /** apple_pay, google_pay or samsung_pay when the customer paid with a phone or watch. */
+  wallet?: string | null;
   message: string | null;
   terminalName: string | null;
 }
+
+const WALLETS: Record<string, string> = { apple_pay: "Apple Pay", google_pay: "Google Pay", samsung_pay: "Samsung Pay" };
+/** How a wallet is named on the receipt. Brand names stay in English, in Arabic too. */
+export const walletLabel = (wallet?: string | null) => (wallet ? (WALLETS[wallet] ?? null) : null);
 
 export const FINAL = new Set(["approved", "declined", "cancelled", "failed"]);
 

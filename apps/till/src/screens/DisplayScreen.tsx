@@ -83,6 +83,25 @@ export function DisplayScreen({ setup, remote }: { setup: DeviceSetup; remote: b
             </div>
           )}
         </section>
+      ) : state.payLink ? (
+        <section className="cd-paylink" aria-live="polite">
+          <p className="cd-big">Scan to pay · امسح للدفع</p>
+          <div className="cd-qr">
+            <Qr text={state.payLink.url} size={260} label={`QR code to pay AED ${money(state.payLink.amount)} with ${state.payLink.provider}`} />
+          </div>
+          <p className="cd-provider">{state.payLink.provider}</p>
+          <p className="cd-grand">AED {money(state.payLink.amount)}</p>
+          {state.payLink.instalments > 1 && (
+            <>
+              <p className="cd-split">
+                {state.payLink.instalments} payments of AED {money(Math.ceil(state.payLink.amount / state.payLink.instalments))}
+              </p>
+              <p className="cd-split" dir="rtl" lang="ar">
+                {state.payLink.instalments} دفعات
+              </p>
+            </>
+          )}
+        </section>
       ) : (
         <section className="cd-cart" aria-live="polite">
           {state.refund && <p className="cd-refund">Refund · استرداد</p>}

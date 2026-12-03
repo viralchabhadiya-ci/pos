@@ -27,6 +27,7 @@ interface CardTx {
   authCode: string | null;
   cardBrand: string | null;
   cardLast4: string | null;
+  wallet: string | null;
   message: string | null;
   createdAt: string;
   terminalName: string;
@@ -43,6 +44,8 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   pending: { label: "Waiting", tone: "warn" },
   unknown: { label: "No answer", tone: "warn" },
 };
+
+const WALLET: Record<string, string> = { apple_pay: "Apple Pay", google_pay: "Google Pay", samsung_pay: "Samsung Pay" };
 
 /** Card terminals per till, and every card payment for matching with the bank statement. */
 export function CardTerminals({ registers }: { registers: Register[] }) {
@@ -158,7 +161,7 @@ export function CardTerminals({ registers }: { registers: Register[] }) {
                       <span className="cell-sub">{t.registerName}</span>
                     </td>
                     <td>
-                      {[t.cardBrand, t.cardLast4 && `•••• ${t.cardLast4}`].filter(Boolean).join(" ") || <span className="muted">—</span>}
+                      {[WALLET[t.wallet ?? ""], t.cardBrand, t.cardLast4 && `•••• ${t.cardLast4}`].filter(Boolean).join(" ") || <span className="muted">—</span>}
                       {t.authCode && <span className="cell-sub">Auth {t.authCode}</span>}
                     </td>
                     <td className="hide-sm">

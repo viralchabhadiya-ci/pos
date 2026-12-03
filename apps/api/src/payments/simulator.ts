@@ -5,7 +5,8 @@ import { ProviderUnreachable } from "./provider.js";
  * A pretend terminal for demos and tests. The amount's last two digits pick the outcome,
  * like the test cards card schemes publish:
  *   .13 declined, .14 the customer takes long (approved after 4x the delay),
- *   .15 terminal unreachable, .16 approved but the first status checks fail (lost answer).
+ *   .15 terminal unreachable, .16 approved but the first status checks fail (lost answer),
+ *   .17 paid with Apple Pay, .18 paid with Google Pay.
  * Anything else is approved once the delay has passed.
  */
 export class SimulatorProvider implements PaymentProvider {
@@ -32,6 +33,7 @@ export class SimulatorProvider implements PaymentProvider {
       authCode: req.id.replace(/-/g, "").slice(-6).toUpperCase(),
       cardBrand: cents % 2 ? "Mastercard" : "Visa",
       cardLast4: last4,
+      wallet: cents === 17 ? "apple_pay" : cents === 18 ? "google_pay" : null,
       message: req.kind === "refund" ? "Refund approved" : "Approved",
     };
   }

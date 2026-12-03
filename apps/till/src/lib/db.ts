@@ -1,5 +1,5 @@
 import Dexie, { type Table } from "dexie";
-import type { OrderSync, OrderTotals, PaymentCheck, Promotion } from "@pos/core";
+import type { OrderSync, OrderTotals, PaymentCheck, PaymentMethodKind, Promotion } from "@pos/core";
 
 /** Local copies of the catalog. Shapes match /sync/catalog. */
 export interface Tax { id: string; name: string; rateBp: number; priceIncluded: boolean; active: boolean }
@@ -42,7 +42,14 @@ export interface Variant {
   price: number;
   active: boolean;
 }
-export interface PaymentMethod { id: string; name: string; kind: "cash" | "card" | "card_manual" | "gift_card" | "points" | "delivery"; active: boolean }
+export interface PaymentMethod {
+  id: string;
+  name: string;
+  kind: PaymentMethodKind;
+  /** For bnpl and pay_link methods: tabby, tamara or link. */
+  provider?: string | null;
+  active: boolean;
+}
 export interface User { id: string; name: string; role: "cashier" | "manager" | "owner"; pinSalt: string; pinHash: string; active: boolean }
 export interface PriceList { id: string; name: string; active: boolean }
 /** id is "priceListId:variantId". */

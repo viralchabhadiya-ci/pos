@@ -1,4 +1,4 @@
-import { checkPayments, OrderBatchSchema, pointsEarned, pointsEligible, priceOrder, type OrderSync, type PricedLine, type TaxRate } from "@pos/core";
+import { checkPayments, isLinkKind, OrderBatchSchema, pointsEarned, pointsEligible, priceOrder, type OrderSync, type PricedLine, type TaxRate } from "@pos/core";
 import type { FastifyInstance } from "fastify";
 import type { DeviceContext } from "../app.js";
 import { withTx, type Tx } from "../db.js";
@@ -67,6 +67,8 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
     if (methodKind.get(p.methodId) !== p.kind) throw reject("bad_payment_method", "Unknown payment method");
     if (p.kind === "gift_card" && !p.giftCardCode) throw reject("bad_payment", "A gift card payment needs the card number");
     if (p.kind === "points" && !p.points) throw reject("bad_payment", "A points payment needs the number of points");
+    // A link payment only exists once the customer paid it on their phone, which the server saw.
+    if (isLinkKind(p.kind) !== !!p.payLinkId) throw reject("bad_payment", "A Tabby, Tamara or payment link payment needs its payment link");
   }
   if (order.payments.some((p) => p.kind === "delivery") && !order.webOrderId && !order.refundOfOrderId) {
     throw reject("bad_payment", "Only a delivery platform's order is paid by the platform");
@@ -145,14 +147,15 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
   for (const p of order.payments) {
     const change = Math.max(0, (p.tendered ?? p.amount) - p.amount);
     const cardTx = p.cardTransactionId ? await linkCardPayment(tx, device, order, p) : null;
+    const payLink = p.payLinkId ? await linkPayLink(tx, device, order, p) : null;
     const giftCard = p.kind === "gift_card" ? await giftCardPayment(tx, device, order, customerId, p) : null;
     await tx.query(
       `INSERT INTO payments (id, order_id, method_id, kind, amount, tendered, change, reference, card_transaction_id,
-         gift_card_id, points)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+         gift_card_id, points, pay_link_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         p.id, order.id, p.methodId, p.kind, p.amount, p.tendered ?? null, change, p.reference ?? null, cardTx,
-        giftCard, p.kind === "points" ? p.points : null,
+        giftCard, p.kind === "points" ? p.points : null, payLink,
       ],
     );
   }
@@ -238,6 +241,36 @@ async function linkCardPayment(tx: Tx, device: DeviceContext, order: OrderSync, 
   }
   await tx.query("UPDATE card_transactions SET order_id = $2, updated_at = now() WHERE id = $1", [c.id, order.id]);
   return c.id as string;
+}
+
+/**
+ * Ties a payment link (Tabby, Tamara, card link) to the order. Like a card payment, the
+ * customer has already paid, so a problem is written to the audit log rather than rejecting
+ * the order.
+ */
+async function linkPayLink(tx: Tx, device: DeviceContext, order: OrderSync, p: OrderSync["payments"][number]) {
+  const { rows } = await tx.query("SELECT id, kind, amount, status, provider FROM payment_links WHERE id = $1 AND tenant_id = $2 FOR UPDATE", [
+    p.payLinkId,
+    device.tenantId,
+  ]);
+  const l = rows[0];
+  if (!l) {
+    await audit(tx, device, order.cashierId, "order.pay_link_mismatch", "order", order.id, { reason: "unknown payment link", amount: p.amount });
+    return null;
+  }
+  const expected = l.kind === "refund" ? -l.amount : l.amount;
+  const used = await tx.query("SELECT order_id FROM payments WHERE pay_link_id = $1 AND order_id <> $2 LIMIT 1", [l.id, order.id]);
+  if (l.status !== "paid" || expected !== p.amount || used.rowCount) {
+    await audit(tx, device, order.cashierId, "order.pay_link_mismatch", "order", order.id, {
+      payLinkId: l.id,
+      status: l.status,
+      linkAmount: expected,
+      paid: p.amount,
+      ...(used.rowCount ? { alreadyOn: used.rows[0].order_id } : {}),
+    });
+  }
+  await tx.query("UPDATE payment_links SET order_id = $2, updated_at = now() WHERE id = $1", [l.id, order.id]);
+  return l.id as string;
 }
 
 /**

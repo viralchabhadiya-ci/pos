@@ -1,19 +1,22 @@
-import { checkPayments, type AppliedPromotion, type PaymentInput } from "@pos/core";
+import { checkPayments, isLinkKind, type AppliedPromotion, type PaymentInput } from "@pos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useState } from "react";
 import { CardPanel } from "../components/CardPanel.js";
+import { LinkPanel } from "../components/LinkPanel.js";
 import { StoredValuePanel } from "../components/StoredValuePanel.js";
 import { giftCardError, releaseGiftCard } from "../lib/giftCards.js";
 import { useLoyalty } from "../lib/loyalty.js";
 import { paymentLabel } from "../lib/print.js";
-import { Icon } from "../components/Icon.js";
+import { Icon, type IconName } from "../components/Icon.js";
 import { Modal } from "../components/Modal.js";
 import type { Cart } from "../lib/cart.js";
 import { db, type DeviceSetup, type LocalOrder, type PaymentMethod } from "../lib/db.js";
 import { aed, money, tryParseMoney } from "../lib/format.js";
 import { completeOrder } from "../lib/till.js";
 import { t } from "../lib/i18n.js";
-import { loadTerminal, originalCardPayment, type CardResult, type Terminal } from "../lib/card.js";
+import { loadTerminal, originalCardPayment, walletLabel, type CardResult, type Terminal } from "../lib/card.js";
+import { originalLinkPayment, type PayLink } from "../lib/payLinks.js";
+import { OfflineError } from "../lib/api.js";
 
 interface Props {
   setup: DeviceSetup;
@@ -24,16 +27,24 @@ interface Props {
   cashierId: string;
   onDone: (order: LocalOrder) => void;
   onCancel: () => void;
+  /** A payment link is waiting for the customer (or no longer is), for the customer display. */
+  onPayLink?: (link: PayLink | null) => void;
 }
 
 const QUICK_CASH = [1000, 2000, 5000, 10000, 20000];
+
+/** The icon for a payment method's kind. */
+export function methodIcon(kind: string): IconName {
+  return kind === "cash" ? "cash" : kind === "gift_card" ? "gift" : kind === "points" ? "star" : kind === "delivery" ? "bike" : isLinkKind(kind) ? "phone" : "card";
+}
 
 /**
  * Split tender: add payments until the total is covered. For cash the cashier enters
  * what the customer handed over and the change is shown. "Card" goes to the register's
  * integrated terminal when it has one; "Card (manual terminal)" is confirmed by the cashier.
+ * Tabby, Tamara and "Pay by link" are paid on the customer's phone through a payment link.
  */
-export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, onDone, onCancel }: Props) {
+export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, onDone, onCancel, onPayLink }: Props) {
   const methods = useLiveQuery(() => db.paymentMethods.filter((m) => m.active).toArray(), []) ?? [];
   const [payments, setPayments] = useState<PaymentInput[]>([]);
   const [entry, setEntry] = useState("");
@@ -45,6 +56,7 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
   const [orderId] = useState(() => crypto.randomUUID());
   const [terminal, setTerminal] = useState<{ terminal: Terminal | null; online: boolean } | null>(null);
   const [card, setCard] = useState<{ method: PaymentMethod; amount: number; refundOf?: string } | null>(null);
+  const [link, setLink] = useState<{ method: PaymentMethod; amount: number; refundOf?: string } | null>(null);
   // Gift card or points being added.
   const [stored, setStored] = useState<PaymentMethod | null>(null);
   const loyalty = useLoyalty();
@@ -61,7 +73,8 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
       .then(setTerminal)
       .catch(() => setTerminal({ terminal: null, online: false }));
   }, []);
-  const cardPaid = payments.some((p) => p.cardTransactionId);
+  // Money that already moved on the terminal or a customer's phone can only be refunded, not dropped.
+  const cardPaid = payments.some((p) => p.cardTransactionId || p.payLinkId);
 
   const check = checkPayments(total, payments, step);
   // What is still due if the next payment is cash (cash rounding applies only to all-cash orders).
@@ -76,6 +89,22 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
     if (!refund && tendered <= 0) return setError(t("Enter an amount"));
     const amount = refund ? remaining : Math.min(tendered, remaining);
     if (method.kind !== "cash" && !refund && tendered > remaining) return setError(t("Card amount cannot be more than what is due"));
+    if (isLinkKind(method.kind)) {
+      if (!method.provider) return setError(t("This payment method is not set up. Ask the owner to switch it on again."));
+      setEntry("");
+      if (!refund) return setLink({ method, amount });
+      if (!cart.refundOfOrderId) return setError(t("A refund goes back to {method} only from the original sale.", { method: t(method.name) }));
+      setBusy(true);
+      try {
+        const original = await originalLinkPayment(cart.refundOfOrderId, method.provider);
+        if (!original) return setError(t("The original sale was not paid with {method}. Refund it another way.", { method: t(method.name) }));
+        return setLink({ method, amount: Math.min(-amount, original.leftToRefund), refundOf: original.id });
+      } catch (err) {
+        return setError(err instanceof OfflineError ? t("Payment links need the internet. Use another method.") : (err as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    }
     if (method.kind === "card" && terminal?.terminal) {
       if (!terminal.online) return setError(t("The card terminal needs the internet. Use the manual card terminal or cash."));
       setEntry("");
@@ -109,7 +138,8 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
           methodId: card.method.id,
           kind: "card",
           amount: signed,
-          reference: [r.cardBrand, r.cardLast4 && `****${r.cardLast4}`, r.authCode && `auth ${r.authCode}`].filter(Boolean).join(" ") || undefined,
+          reference:
+            [walletLabel(r.wallet), r.cardBrand, r.cardLast4 && `****${r.cardLast4}`, r.authCode && `auth ${r.authCode}`].filter(Boolean).join(" ") || undefined,
           cardTransactionId: r.id,
         },
       ]);
@@ -118,6 +148,25 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
       setTimeout(() => setCard(null), 900);
     },
     [card],
+  );
+
+  const linkPaid = useCallback(
+    (l: PayLink) => {
+      if (!link) return;
+      setPayments((list) => [
+        ...list,
+        {
+          id: crypto.randomUUID(),
+          methodId: link.method.id,
+          kind: link.method.kind,
+          amount: l.kind === "refund" ? -l.amount : l.amount,
+          reference: [l.providerLabel, l.providerRef].filter(Boolean).join(" "),
+          payLinkId: l.id,
+        },
+      ]);
+      setTimeout(() => setLink(null), 900);
+    },
+    [link],
   );
 
   /** Removes a payment; an amount held on a gift card goes back to the card first. */
@@ -136,7 +185,7 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
   };
 
   const back = async () => {
-    if (cardPaid) return setError(t("A card payment went through. Complete the sale; to undo it, refund it to the card afterwards."));
+    if (cardPaid) return setError(t("A card or link payment went through. Complete the sale; to undo it, refund it afterwards."));
     const held = payments.filter((p) => p.kind === "gift_card" && p.amount > 0);
     if (held.length) {
       setBusy(true);
@@ -161,7 +210,20 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
   };
 
   return (
-    <Modal onClose={busy || card || stored ? undefined : () => void back()} wide label={t(refund ? "Refund" : "Payment")}>
+    <Modal onClose={busy || card || link || stored ? undefined : () => void back()} wide label={t(refund ? "Refund" : "Payment")}>
+      {link && link.method.provider && (
+        <LinkPanel
+          provider={link.method.provider}
+          label={link.method.name}
+          orderId={orderId}
+          amount={link.amount}
+          userId={cashierId}
+          refundOf={link.refundOf}
+          onPaid={linkPaid}
+          onShow={onPayLink}
+          onClose={() => setLink(null)}
+        />
+      )}
       {card && terminal?.terminal && (
         <CardPanel
           terminal={terminal.terminal}
@@ -174,7 +236,7 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
           onClose={() => setCard(null)}
         />
       )}
-      <div className="paydlg" hidden={!!card}>
+      <div className="paydlg" hidden={!!card || !!link}>
         <div>
           <h2>{t(refund ? "Refund" : "Payment")}</h2>
           <p className={check.complete ? "due done" : "due"} aria-live="polite">
@@ -185,11 +247,11 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
           <ul className="paylist">
             {payments.map((p) => (
               <li key={p.id}>
-                <Icon name={p.kind === "cash" ? "cash" : p.kind === "gift_card" ? "gift" : p.kind === "points" ? "star" : p.kind === "delivery" ? "bike" : "card"} />
+                <Icon name={methodIcon(p.kind)} />
                 <span>{paymentLabel(t(methods.find((m) => m.id === p.methodId)?.name ?? ""), p)}</span>
                 <span className="amt">{money(p.amount)}</span>
-                {p.cardTransactionId ? (
-                  // A terminal payment has charged the card; it can only be refunded, not removed.
+                {p.cardTransactionId || p.payLinkId ? (
+                  // A terminal or link payment has moved money; it can only be refunded, not removed.
                   <span className="muted small">{p.reference}</span>
                 ) : (
                   <button
@@ -279,7 +341,7 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
               <div className="methods">
                 {shown.map((m) => (
                   <button key={m.id} type="button" className="btn method" onClick={() => void addPayment(m)}>
-                    <Icon name={m.kind === "cash" ? "cash" : m.kind === "gift_card" ? "gift" : m.kind === "points" ? "star" : m.kind === "delivery" ? "bike" : "card"} />
+                    <Icon name={methodIcon(m.kind)} />
                     {t(m.name)}
                     {m.kind === "card" && terminal?.terminal && <span className="method-note">{t("on {terminal}", { terminal: terminal.terminal.name })}</span>}
                   </button>

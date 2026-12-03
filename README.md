@@ -478,7 +478,36 @@ if the customer were tapping, and picks the outcome from the amount's last two f
 | `.14` | Slow customer (4 times the wait), useful to try Cancel |
 | `.15` | The start request is lost, then the check finds it approved |
 | `.16` | The first two status checks fail, then approved |
+| `.17` | Approved, paid with Apple Pay |
+| `.18` | Approved, paid with Google Pay |
 | anything else | Approved |
+
+A payment made with a phone or watch wallet (Apple Pay, Google Pay, Samsung Pay) is stored with the
+card payment and shown on the receipt and in the back office.
+
+### Tabby, Tamara and pay by link
+
+The customer pays on their own phone at the till. Turn the providers on in the back office
+(**Online payments**, owner only); each one becomes a payment method on the tills at the next sync.
+
+- **Tabby** (4 payments) and **Tamara** (3 payments) are buy now, pay later; the store is paid in full
+  by the provider. They take bills between the smallest and largest amount set in Online payments
+  (default AED 100 to AED 5,000).
+- **Pay by link** is a card payment page (Visa, Mastercard, Apple Pay, Google Pay).
+- The till shows a QR code, also on the customer display, and can text the link by SMS or WhatsApp.
+  It asks the server every 2 seconds and adds the payment once the provider says it is paid. A link
+  stays open for 15 minutes (setting), then expires.
+- **Never charged twice.** The till makes the link id, so pressing again gives the same link.
+  A final answer is never overwritten: a link paid just as the cashier cancels stays paid.
+- **Refunds** of a sale paid this way go back to the same Tabby, Tamara or card payment, never more
+  than is left on it.
+- **Paid but no sale:** *Needs a look* in Online payments lists paid links older than 10 minutes that
+  are on no bill. The owner can give the money back, or a manager can mark it sorted.
+
+Until the business has its merchant accounts, every provider runs on the **simulator**: the link
+opens our own test checkout at `PUBLIC_URL/pay/<token>` with Pay and Decline buttons, and the back
+office shows *Test mode*. A refund of an amount ending in `.13` is refused, to try that path. Real
+Tabby, Tamara and payment gateway adapters go in `apps/api/src/payments/links.ts`.
 
 ### Accounting export
 

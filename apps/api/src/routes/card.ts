@@ -29,6 +29,7 @@ function view(row: Record<string, unknown>) {
     authCode: row.auth_code ?? null,
     cardBrand: row.card_brand ?? null,
     cardLast4: row.card_last4 ?? null,
+    wallet: row.wallet ?? null,
     message: row.message ?? null,
     terminalName: row.terminal_name ?? null,
   };
@@ -78,10 +79,11 @@ export async function cardRoutes(app: FastifyInstance) {
     const r = result as ProviderResult;
     const { rows } = await app.db.query(
       `UPDATE card_transactions SET status = $2, provider_ref = COALESCE($3, provider_ref), auth_code = COALESCE($4, auth_code),
-              card_brand = COALESCE($5, card_brand), card_last4 = COALESCE($6, card_last4), message = $7, updated_at = now()
+              card_brand = COALESCE($5, card_brand), card_last4 = COALESCE($6, card_last4), message = $7,
+              wallet = COALESCE($8, wallet), updated_at = now()
         WHERE id = $1 AND status NOT IN ('approved', 'declined', 'cancelled', 'failed')
         RETURNING *`,
-      [id, r.status, r.providerRef ?? null, r.authCode ?? null, r.cardBrand ?? null, r.cardLast4 ?? null, r.message ?? null],
+      [id, r.status, r.providerRef ?? null, r.authCode ?? null, r.cardBrand ?? null, r.cardLast4 ?? null, r.message ?? null, r.wallet ?? null],
     );
     return rows[0];
   }

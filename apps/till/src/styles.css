@@ -369,6 +369,10 @@ button.pill { min-height: 44px; }
 /* Customer display: read from a distance, so everything is large and calm. */
 .cdisplay { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); padding: clamp(16px, 3vw, 40px); gap: var(--space-5); }
 .cd-head { display: flex; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; font-size: clamp(20px, 2.4vw, 32px); font-weight: 700; color: var(--accent); }
+.cd-paylink { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: var(--space-3); }
+.cd-paylink .cd-provider { font-size: var(--text-xl); font-weight: 700; color: var(--accent); margin: 0; }
+.cd-paylink .cd-grand { font-size: clamp(32px, 4.5vw, 64px); font-weight: 800; margin: 0; font-variant-numeric: tabular-nums; }
+.cd-paylink .cd-split { font-size: var(--text-lg); color: var(--muted); margin: 0; }
 .cd-welcome, .cd-thanks { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: var(--space-4); }
 .cd-big { font-size: clamp(36px, 6vw, 80px); font-weight: 700; margin: 0; line-height: 1.15; }
 .cd-paid { display: grid; grid-template-columns: auto auto; gap: var(--space-2) var(--space-6); font-size: clamp(22px, 3vw, 40px); margin: 0; }
@@ -427,6 +431,18 @@ button.pill { min-height: 44px; }
 .cp-state.declined, .cp-state.cancelled, .cp-state.failed { background: var(--bad-soft); color: var(--bad); }
 .cp-state.unknown { background: var(--warn-soft); }
 .cardpanel .actions { display: flex; justify-content: flex-end; gap: var(--space-2); padding-top: var(--space-4); min-height: 76px; }
+/* Paying on the customer's phone (Tabby, Tamara, card link) */
+.linkpanel { min-height: 420px; }
+.lp-open { flex: 1; display: grid; grid-template-columns: auto 1fr; gap: var(--space-4); align-items: start; }
+.lp-qr { display: grid; justify-items: center; gap: var(--space-2); }
+.lp-side { display: grid; gap: var(--space-3); min-width: 0; }
+.lp-side .cp-state { padding: var(--space-4); }
+.lp-send { display: grid; gap: var(--space-2); }
+.lp-send label { font-weight: 600; }
+.lp-send-btns { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.lp-send-btns .btn { flex: 1 1 120px; }
+.linkpanel .error { margin: var(--space-3) 0 0; }
+@media (max-width: 720px) { .lp-open { grid-template-columns: 1fr; justify-items: stretch; } }
 .method-note { margin-inline-start: auto; font-size: var(--text-sm); font-weight: 400; color: var(--muted); }
 .stranded { position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 60; width: min(760px, calc(100% - 32px)); display: grid; gap: var(--space-2); }
 .stranded-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--warn-soft); color: var(--fg); border: 1px solid var(--warn); border-radius: var(--radius); box-shadow: var(--shadow-3, 0 8px 24px rgb(0 0 0 / 0.15)); }

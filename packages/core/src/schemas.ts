@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_METHOD_KINDS } from "./payments.js";
 
 /** Wire format shared by the till and the API. Amounts are integer minor units. */
 
@@ -34,12 +35,14 @@ export const OrderLineSchema = z.object({
 export const PaymentSchema = z.object({
   id: z.string().uuid(),
   methodId: z.string().uuid(),
-  kind: z.enum(["cash", "card", "card_manual", "gift_card", "points", "delivery"]),
+  kind: z.enum(PAYMENT_METHOD_KINDS),
   amount: z.number().int(),
   tendered: z.number().int().optional(),
   reference: z.string().max(100).optional(),
   /** The integrated terminal's card payment that paid this, when there is one. */
   cardTransactionId: z.string().uuid().optional(),
+  /** The payment link that paid this (or refunded it), for bnpl and pay_link payments. */
+  payLinkId: z.string().uuid().optional(),
   /** The gift card paid with, or refunded onto. */
   giftCardCode: GiftCardCodeSchema.optional(),
   /** Loyalty points spent (or given back by a refund) on a points payment. Always positive. */

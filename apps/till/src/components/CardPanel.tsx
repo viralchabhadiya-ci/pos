@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { cancelCard, checkCard, FINAL, startCard, type CardResult, type Terminal } from "../lib/card.js";
+import { cancelCard, checkCard, FINAL, startCard, walletLabel, type CardResult, type Terminal } from "../lib/card.js";
 import { db, type CardAttempt } from "../lib/db.js";
 import { aed } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
@@ -135,7 +135,7 @@ export function CardPanel({ terminal, orderId, amount, kind, userId, refundOf, o
             <Icon name="check" size={32} />
             <strong>{t("Approved")}</strong>
             <span>
-              {[result.cardBrand, result.cardLast4 && `•••• ${result.cardLast4}`, result.authCode && t("Auth {code}", { code: result.authCode })].filter(Boolean).join(" · ")}
+              {[walletLabel(result.wallet), result.cardBrand, result.cardLast4 && `•••• ${result.cardLast4}`, result.authCode && t("Auth {code}", { code: result.authCode })].filter(Boolean).join(" · ")}
             </span>
           </>
         ) : (

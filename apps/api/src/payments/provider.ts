@@ -22,8 +22,12 @@ export interface ProviderResult {
   authCode?: string | null;
   cardBrand?: string | null;
   cardLast4?: string | null;
+  /** Set when the customer paid with a phone or watch wallet rather than the card itself. */
+  wallet?: Wallet | null;
   message?: string | null;
 }
+
+export type Wallet = "apple_pay" | "google_pay" | "samsung_pay";
 
 export interface PaymentProvider {
   /** Shown in the back office. */

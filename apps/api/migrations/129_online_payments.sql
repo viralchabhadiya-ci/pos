@@ -2,8 +2,8 @@
 -- links. The till shows a QR code (also on the customer display) or texts the link, and waits
 -- until the provider says it is paid. Apple Pay and Google Pay on the card terminal are noted.
 
--- How a card terminal payment was made: apple_pay, google_pay, or null for a card.
-ALTER TABLE card_transactions ADD COLUMN wallet text;
+-- How a card terminal payment was made: apple_pay, google_pay, samsung_pay, or null for a card.
+ALTER TABLE card_transactions ADD COLUMN wallet text CHECK (wallet IN ('apple_pay', 'google_pay', 'samsung_pay'));
 
 ALTER TABLE payment_methods DROP CONSTRAINT IF EXISTS payment_methods_kind_check;
 ALTER TABLE payment_methods ADD CONSTRAINT payment_methods_kind_check
@@ -42,6 +42,9 @@ CREATE TABLE payment_links (
   refund_of uuid REFERENCES payment_links(id),
   created_by uuid REFERENCES users(id),
   message text,
+  -- A manager confirmed a paid link that never reached a bill was dealt with another way.
+  resolved_at timestamptz,
+  resolved_by uuid REFERENCES users(id),
   expires_at timestamptz NOT NULL,
   paid_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -49,5 +52,10 @@ CREATE TABLE payment_links (
 );
 CREATE INDEX payment_links_tenant_idx ON payment_links (tenant_id, created_at DESC);
 CREATE INDEX payment_links_refund_idx ON payment_links (refund_of) WHERE refund_of IS NOT NULL;
+-- Open links, so expiry can find them.
+CREATE INDEX payment_links_open_idx ON payment_links (expires_at) WHERE status = 'pending';
+-- One payment method per provider and business.
+CREATE UNIQUE INDEX payment_methods_provider_idx ON payment_methods (tenant_id, provider) WHERE provider IS NOT NULL;
 
 ALTER TABLE payments ADD COLUMN pay_link_id uuid REFERENCES payment_links(id);
+CREATE INDEX payments_pay_link_idx ON payments (pay_link_id) WHERE pay_link_id IS NOT NULL;
