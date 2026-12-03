@@ -31,14 +31,21 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
   ]);
   if (!session.rows[0]) throw reject("unknown_session", "Session not found for this register");
 
-  const store = (await tx.query("SELECT cash_rounding_step FROM stores WHERE id = $1", [device.storeId])).rows[0];
+  const store = (
+    await tx.query("SELECT cash_rounding_step, service_charge_bp, service_charge_scope FROM stores WHERE id = $1", [device.storeId])
+  ).rows[0];
 
   for (const l of order.lines) {
-    if ((l.variantId === null) === !l.giftCardCode) throw reject("bad_line", "A line sells either a product or a gift card");
+    const kinds = [!!l.variantId, !!l.giftCardCode, !!l.serviceChargeBp].filter(Boolean).length;
+    if (kinds !== 1) throw reject("bad_line", "A line sells either a product, a gift card or the service charge");
     if (l.giftCardCode && (l.taxId || l.discountBp || l.promoDiscount || l.promotionId || l.unitPrice <= 0)) {
       throw reject("bad_gift_card_line", "A gift card line has no VAT and no discount");
     }
+    if (l.serviceChargeBp && (l.discountBp || l.promoDiscount || l.promotionId)) {
+      throw reject("bad_service_charge", "The service charge takes no discount");
+    }
   }
+  if (order.lines.filter((l) => l.serviceChargeBp).length > 1) throw reject("bad_service_charge", "A bill has one service charge");
   const variantIds = [...new Set(order.lines.map((l) => l.variantId).filter((v): v is string => !!v))];
   const variants = await tx.query("SELECT id FROM variants WHERE tenant_id = $1 AND id = ANY($2)", [
     device.tenantId,
@@ -99,8 +106,16 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
     throw reject("points_without_customer", "Points can only be used with a customer on the bill");
   }
 
+  const tip = order.tip?.amount ?? 0;
+  if (order.tip) {
+    if (isRefund) throw reject("bad_tip", "A refund cannot carry a tip");
+    const staff = await tx.query("SELECT 1 FROM users WHERE id = $1 AND tenant_id = $2", [order.tip.staffId, device.tenantId]);
+    if (!staff.rowCount) throw reject("unknown_staff", "The tip is for someone who is not on the staff list");
+  }
+
   const totals = priceOrder(order.lines, { taxes, orderDiscountBp: order.orderDiscountBp });
-  const pay = checkPayments(totals.total, order.payments, store.cash_rounding_step);
+  // The tip is paid with the bill but is not part of it: no VAT, not the business's sales.
+  const pay = checkPayments(totals.total + tip, order.payments, store.cash_rounding_step);
   if (!pay.complete) throw reject("unpaid", `Payments do not cover the total (remaining ${pay.remaining})`);
   const mismatch =
     totals.total !== order.clientTotals.total ||
@@ -110,13 +125,13 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
   await tx.query(
     `INSERT INTO orders (id, tenant_id, store_id, register_id, session_id, number, cashier_id, customer_id,
        refund_of_order_id, order_discount_bp, amount_total, discount_total, subtotal_net, tax_total, total,
-       cash_rounding, client_total, totals_mismatch, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+       cash_rounding, client_total, totals_mismatch, created_at, tip, tip_staff_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
     [
       order.id, device.tenantId, device.storeId, device.registerId, order.sessionId, order.number,
       order.cashierId, customerId, order.refundOfOrderId, order.orderDiscountBp, totals.amountTotal,
       totals.discountTotal, totals.subtotalNet, totals.taxTotal, totals.total, pay.cashRounding,
-      order.clientTotals.total, mismatch, order.createdAt,
+      order.clientTotals.total, mismatch, order.createdAt, tip, order.tip?.staffId ?? null,
     ],
   );
 
@@ -124,15 +139,18 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
     const src = order.lines[i]!;
     await tx.query(
       `INSERT INTO order_lines (id, order_id, line_no, variant_id, name, qty, unit_price, discount_bp,
-         line_discount, order_discount, tax_id, tax_rate_bp, net, tax, gross, note, promo_discount, promotion_id, gift_card_code, modifiers, unit_cost)
+         line_discount, order_discount, tax_id, tax_rate_bp, net, tax, gross, note, promo_discount, promotion_id, gift_card_code, modifiers, unit_cost,
+         service_charge_bp)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-               (SELECT cost FROM variants WHERE id = $4))`,
+               (SELECT cost FROM variants WHERE id = $4), $21)`,
       [
         l.id, order.id, i + 1, l.variantId, l.name, l.qty, l.unitPrice, l.discountBp ?? 0, l.lineDiscount,
         l.orderDiscount, l.taxId, l.taxId ? taxes[l.taxId]!.rateBp : null, l.net, l.tax, l.gross, src.note ?? null,
         l.promoDiscount, l.promotionId ?? null, src.giftCardCode ?? null, src.modifiers?.length ? JSON.stringify(src.modifiers) : null,
+        src.serviceChargeBp ?? null,
       ],
     );
+    if (src.serviceChargeBp) continue;
     if (src.giftCardCode) {
       await loadGiftCard(tx, device, order, customerId, src.giftCardCode, l.gross);
       continue;
@@ -174,6 +192,7 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
     await audit(tx, device, order.cashierId, "order.discount", "order", order.id, { discount: manualDiscount });
   }
   if (!isRefund) await recordPromotions(tx, device, order, totals.lines.reduce((s, l) => s + l.promoDiscount, 0));
+  await checkServiceCharge(tx, device, order, store, isRefund);
 
   if (order.webOrderId && !isRefund) await handOverWebOrder(tx, device, order.id, order.webOrderId, order.cashierId);
   if (order.tabId && !isRefund) await closeTabForOrder(tx, device, order.id, order.tabId, order.cashierId);
@@ -186,6 +205,38 @@ async function storeOrder(tx: Tx, device: DeviceContext, order: OrderSync): Prom
     await emitLowStock(tx, device.tenantId, device.storeId, moved);
   }
   return { id: order.id, status: "created", totalsMismatch: mismatch };
+}
+
+/**
+ * Notes in the audit log a bill whose service charge is not the store's: taken off by a manager,
+ * changed, or (on a refund) not what the sale charged. The customer has paid, so it is kept.
+ */
+async function checkServiceCharge(
+  tx: Tx,
+  device: DeviceContext,
+  order: OrderSync,
+  store: { service_charge_bp: number; service_charge_scope: "dine_in" | "all" },
+  isRefund: boolean,
+) {
+  const charged = order.lines.find((l) => l.serviceChargeBp)?.serviceChargeBp ?? 0;
+  let expected: number;
+  if (isRefund) {
+    const orig = await tx.query("SELECT service_charge_bp FROM order_lines WHERE order_id = $1 AND service_charge_bp IS NOT NULL", [order.refundOfOrderId]);
+    expected = orig.rows[0]?.service_charge_bp ?? 0;
+  } else {
+    // Platform and click-and-collect orders have their own prices; the charge is for the till's own customers.
+    // A bill of only gift cards has nothing to charge on.
+    const goods = order.lines.some((l) => l.variantId);
+    const applies = goods && !order.webOrderId && (store.service_charge_scope === "all" || !!order.tabId);
+    expected = applies ? store.service_charge_bp : 0;
+  }
+  if (charged === expected) return;
+  const action = isRefund ? "refund.service_charge_mismatch" : charged === 0 ? "order.service_charge_removed" : "order.service_charge_changed";
+  await audit(tx, device, order.serviceChargeWaivedBy ?? order.cashierId, action, "order", order.id, {
+    expectedBp: expected,
+    chargedBp: charged,
+    ...(order.serviceChargeWaivedBy ? { approvedBy: order.serviceChargeWaivedBy } : {}),
+  });
 }
 
 /**
@@ -420,7 +471,8 @@ async function checkRefund(tx: Tx, device: DeviceContext, order: OrderSync): Pro
     device.tenantId,
   ]);
   if (!original.rows[0]) throw reject("unknown_original", "Original sale not found (it may not have synced yet)");
-  if (order.lines.some((l) => l.qty > 0)) throw reject("positive_qty", "Refund lines must have negative quantities");
+  // The service charge line is always one unit; its sign comes from the goods it follows.
+  if (order.lines.some((l) => l.qty > 0 && !l.serviceChargeBp)) throw reject("positive_qty", "Refund lines must have negative quantities");
 
   const { rows } = await tx.query(
     `SELECT ol.variant_id,

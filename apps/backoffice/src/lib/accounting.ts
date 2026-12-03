@@ -16,6 +16,7 @@ export const ACCOUNT_FIELDS = [
   { key: "card", label: "Card payments (until the bank pays out)", group: "money" },
   { key: "otherPayments", label: "Other payment methods", group: "money" },
   { key: "giftCards", label: "Gift cards redeemed", group: "money" },
+  { key: "tips", label: "Tips owed to staff", group: "money" },
   { key: "storeCredit", label: "Store credit redeemed", group: "money" },
   { key: "loyalty", label: "Loyalty points redeemed", group: "money" },
   { key: "rounding", label: "Cash rounding", group: "money" },

@@ -14,15 +14,16 @@ export interface LoyaltySettings {
 export const DEFAULT_LOYALTY: LoyaltySettings = { enabled: false, pointsPerAed: 1, pointValueFils: 1, minRedeemPoints: 100 };
 
 /**
- * The part of a bill that earns points: goods (not gift cards being bought) less whatever was
+ * The part of a bill that earns points: goods (not gift cards being bought, nor the service charge) less whatever was
  * paid with points. Paying with a gift card still earns, because that money earned nothing when
  * the card was bought. Negative for refunds.
  */
 export function pointsEligible(
-  lines: { gross: number; giftCardCode?: string | null }[],
+  lines: { gross: number; giftCardCode?: string | null; serviceChargeBp?: number | null }[],
   payments: Pick<PaymentInput, "kind" | "amount">[],
 ): number {
-  const goods = lines.reduce((s, l) => s + (l.giftCardCode ? 0 : l.gross), 0);
+  // A service charge is the staff's, not something the customer bought.
+  const goods = lines.reduce((s, l) => s + (l.giftCardCode || l.serviceChargeBp ? 0 : l.gross), 0);
   const paidWithPoints = payments.reduce((s, p) => s + (p.kind === "points" ? p.amount : 0), 0);
   const eligible = goods - paidWithPoints;
   // A sale never earns negative points and a refund never gives points.

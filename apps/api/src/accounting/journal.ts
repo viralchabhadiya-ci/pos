@@ -14,6 +14,8 @@ export interface DayData {
   payments: { methodId: string; methodName: string; kind: string; amount: number; count: number }[];
   /** Gift cards sold or topped up: money now owed to card holders, not a sale. */
   giftCardsSold?: number;
+  /** Tips taken with the day's bills: money owed to staff, not a sale. */
+  tips?: number;
   sales: number;
   refunds: number;
   /** Sum of order totals (net + VAT). */
@@ -108,6 +110,7 @@ export function buildJournal(day: DayData, config: AccountingConfig): Journal {
   }
   add({ key: "vatOutput", account: acc.vatOutput, description: "VAT on sales less refunds", amount: -vat });
   add({ key: "giftCards", account: acc.giftCards, description: "Gift cards sold", amount: -(day.giftCardsSold ?? 0) });
+  add({ key: "tips", account: acc.tips, description: "Tips for staff", amount: -(day.tips ?? 0) });
   add({ key: "rounding", account: acc.rounding, description: "Cash rounding", amount: -day.cashRounding });
 
   if (day.cashIn) add({ key: "cash", account: acc.cash, description: "Cash paid in", amount: day.cashIn });
@@ -174,7 +177,7 @@ export async function loadDays(db: Db, tenantId: string, from: string, to: strin
       `SELECT o.store_id, ${DAY("o.created_at")} AS day,
               COUNT(*) FILTER (WHERE o.refund_of_order_id IS NULL)::int AS sales,
               COUNT(*) FILTER (WHERE o.refund_of_order_id IS NOT NULL)::int AS refunds,
-              SUM(o.total)::bigint AS total, SUM(o.cash_rounding)::bigint AS rounding
+              SUM(o.total)::bigint AS total, SUM(o.cash_rounding)::bigint AS rounding, SUM(o.tip)::bigint AS tips
          FROM orders o JOIN stores s ON s.id = o.store_id
         WHERE ${IN_RANGE("o.created_at")}
         GROUP BY 1, 2`,
@@ -260,6 +263,7 @@ export async function loadDays(db: Db, tenantId: string, from: string, to: strin
     d.refunds = r.refunds;
     d.total = Number(r.total);
     d.cashRounding = Number(r.rounding);
+    d.tips = Number(r.tips);
   }
   for (const r of closes.rows) get(r.store_id, r.day).cashVariance = Number(r.variance);
   for (const r of giftCards.rows) get(r.store_id, r.day).giftCardsSold = Number(r.sold);

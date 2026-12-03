@@ -46,7 +46,9 @@ export async function syncRoutes(app: FastifyInstance) {
       app.db
         .query(
           `SELECT id, code, name, name_ar AS "nameAr", address, phone, trn, timezone,
-                  cash_rounding_step AS "cashRoundingStep", receipt_footer AS "receiptFooter", price_list_id AS "priceListId"
+                  cash_rounding_step AS "cashRoundingStep", receipt_footer AS "receiptFooter", price_list_id AS "priceListId",
+                  service_charge_bp AS "serviceChargeBp", service_charge_scope AS "serviceChargeScope", service_charge_tax_id AS "serviceChargeTaxId",
+                  tips_enabled AS "tipsEnabled", tip_presets AS "tipPresets"
              FROM stores WHERE id = $1 AND updated_at > $2`,
           [device.storeId, since ?? "-infinity"],
         )

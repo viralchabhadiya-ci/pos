@@ -16,6 +16,8 @@ export const OrderLineSchema = z.object({
   variantId: z.string().uuid().nullable(),
   /** Set on a line that loads a gift card: no VAT, no discount, no stock. */
   giftCardCode: GiftCardCodeSchema.optional(),
+  /** Set on the service charge line: its rate (1000 = 10%). No product, no discount, no stock. */
+  serviceChargeBp: z.number().int().min(1).max(3000).optional(),
   name: z.string().min(1).max(200),
   qty: z.number().finite().refine((q) => q !== 0, "qty must not be zero"),
   unitPrice: z.number().int(),
@@ -61,6 +63,12 @@ export const OrderSyncSchema = z.object({
   webOrderId: z.string().uuid().nullish(),
   /** The restaurant tab (table bill) this sale pays off. */
   tabId: z.string().uuid().nullish(),
+  /** The manager who took the store's service charge off this bill. */
+  serviceChargeWaivedBy: z.string().uuid().nullish(),
+  /** A tip on top of the bill, outside VAT, for a member of staff. Paid with the bill. */
+  tip: z
+    .object({ amount: z.number().int().positive().max(10_000_000), staffId: z.string().uuid() })
+    .nullish(),
   orderDiscountBp: z.number().int().min(0).max(10_000).default(0),
   createdAt: z.string().datetime(),
   lines: z.array(OrderLineSchema).min(1).max(500),

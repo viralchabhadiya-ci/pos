@@ -20,6 +20,8 @@ interface SoldLine {
   promoDiscount: number;
   promotionId: string | null;
   taxId: string | null;
+  /** The service charge line of the sale: it is not an item to pick, it comes back with the goods. */
+  serviceChargeBp?: number | null;
 }
 
 interface Sale {
@@ -68,6 +70,7 @@ export function RefundDialog({ onStart, onCancel }: { onStart: (cart: Cart) => v
             promo_discount?: number;
             promotion_id?: string | null;
             tax_id: string | null;
+            service_charge_bp?: number | null;
           }[];
         }>(`/orders/${hit.id}`);
         const lines = full.lines.map((l) => ({
@@ -80,6 +83,7 @@ export function RefundDialog({ onStart, onCancel }: { onStart: (cart: Cart) => v
           promoDiscount: l.promo_discount ?? 0,
           promotionId: l.promotion_id ?? null,
           taxId: l.tax_id,
+          serviceChargeBp: l.service_charge_bp ?? null,
         }));
         setSale({
           id: full.id,
@@ -144,6 +148,8 @@ export function RefundDialog({ onStart, onCancel }: { onStart: (cart: Cart) => v
         // Offline: the refund still carries the customer id, just not their name.
       }
     }
+    // The service charge the sale had comes back in proportion to the goods returned.
+    const charge = sale.lines.find((l) => l.serviceChargeBp);
     // The sale's own discount on the whole bill applies to what comes back too.
     onStart({
       ...emptyCart(),
@@ -154,6 +160,7 @@ export function RefundDialog({ onStart, onCancel }: { onStart: (cart: Cart) => v
       customerId: sale.customerId,
       customer,
       refundPointsRoom: sale.paidInPoints,
+      ...(charge ? { serviceChargeBp: charge.serviceChargeBp!, serviceChargeTaxId: charge.taxId } : {}),
     });
   };
 
@@ -192,7 +199,7 @@ export function RefundDialog({ onStart, onCancel }: { onStart: (cart: Cart) => v
               </tr>
             </thead>
             <tbody>
-              {sale.lines.map((l, i) => (
+              {sale.lines.map((l, i) => l.serviceChargeBp ? null : (
                 <tr key={i}>
                   <td>
                     {l.name}

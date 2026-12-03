@@ -279,7 +279,28 @@ For cafés and restaurants: back office → **Restaurant**.
 - **Open bills**: what is open in the store now and not paid yet.
 
 Tables need the connection to the cloud or the hub. Offline, the till still sells without a table. Service charge
-and tips are not in this version. Migration `125_restaurant.sql`.
+and tips are in the next section. Migration `125_restaurant.sql`.
+
+### Service charge and tips
+
+Back office → **Restaurant → Service charge & tips** (the owner sets it, per store). Migration `130_service_charge_tips.sql`.
+
+- **Service charge** is a share of the bill (say 10%), kept as the business's sales, with VAT on top of it. The
+  till adds it as its own line after the goods and promotions, so VAT, the accounting journal, e-invoices and the
+  printed receipt all treat it like any sale. **Charged on** is *table bills only* or *every sale*. Gift cards,
+  delivery platform and online-store orders never carry it. A manager can take it off a bill (**Remove** on the
+  totals; a cashier needs the manager PIN or the owner's approval from their phone). The server notes a bill
+  that has no charge or a different rate in the audit log (`order.service_charge_removed` and `…_changed`).
+- **A refund returns the charge** in proportion to the goods that come back, at the rate the sale had.
+- **Tips** are given to a member of staff. The till asks at payment, with buttons for percentages of the bill
+  (rounded to 25 fils), an amount of the guest's own, or none, and who it is for (the cashier by default). A tip is
+  paid with the bill but is not in its total, not in sales and carries no VAT. It is held as a debt to staff:
+  the day's journal credits **Tips owed to staff** (account key `tips`, code 2320), and cash, card and link payments
+  all include it. Once a card or link payment is taken the tip is fixed. No tips on refunds.
+- **Tips by staff** (same page): who was tipped how much over a range of days, for paying them out. Tips taken on
+  a card were never in the drawer, so pay those from the business account.
+- Receipts (printed, on screen and the digital page) show the charge as a share of the bill and the tip under the
+  total, in English and Arabic. The Z and X reports show tips taken.
 
 ### Kitchen display
 

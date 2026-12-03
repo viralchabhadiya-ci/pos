@@ -70,6 +70,13 @@ export interface DeviceSetup {
     receiptFooter: string | null;
     /** The store's own prices; a customer's price list wins over it. */
     priceListId?: string | null;
+    /** Service charge on the bill, 1000 = 10%; 0 is off. Tables only, or every sale. */
+    serviceChargeBp?: number;
+    serviceChargeScope?: "dine_in" | "all";
+    serviceChargeTaxId?: string | null;
+    /** Ask for a tip at payment, with these percentages (basis points) as buttons. */
+    tipsEnabled?: boolean;
+    tipPresets?: number[];
   };
   register: { id: string; code: string; name: string };
   /** A device paired as a customer display shows the cart instead of selling. */

@@ -3,6 +3,7 @@ import {
   normalizeQty,
   priceOrder,
   scaleLine,
+  serviceChargeLine,
   type ScaleBarcode,
   type AppliedPromotion,
   type LineInput,
@@ -63,6 +64,11 @@ export interface Cart {
   delivery?: { name: string; code: string };
   /** A kiosk order: once paid it goes to the kitchen under the number the guest holds. */
   kioskNumber?: number;
+  /** A manager took the store's service charge off this bill. */
+  serviceChargeOffBy?: string;
+  /** On a refund: the service charge rate the original sale had, so the refund returns its share. */
+  serviceChargeBp?: number;
+  serviceChargeTaxId?: string | null;
   /** Restaurants: the open bill (tab) this sale is, and its table. */
   tabId?: string | null;
   tableId?: string | null;
@@ -254,6 +260,37 @@ export function promoteCart(cart: Cart, env: PromoEnv, now = new Date()): Promot
 export function cartTotals(cart: Cart, taxes: Record<string, TaxRate>): OrderTotals {
   return priceOrder(cart.lines, { taxes, orderDiscountBp: cart.orderDiscountBp });
 }
+
+export interface ServiceChargeStore {
+  serviceChargeBp?: number;
+  serviceChargeScope?: "dine_in" | "all";
+  serviceChargeTaxId?: string | null;
+}
+
+/** The rate the service charge has on this bill, 0 for none (1000 = 10%). */
+export function serviceChargeRate(cart: Cart, store: ServiceChargeStore): number {
+  // A refund returns the charge of the sale it refunds, in proportion to the goods.
+  if (cart.refundOfOrderId) return cart.serviceChargeBp ?? 0;
+  const bp = store.serviceChargeBp ?? 0;
+  if (!bp || cart.serviceChargeOffBy) return 0;
+  // Online and delivery orders are priced by the shop or platform; the charge is for the till's own guests.
+  if (cart.webOrderId || cart.delivery) return 0;
+  if (store.serviceChargeScope !== "all" && !cart.tabId) return 0;
+  // Gift cards are not goods: a bill of only gift cards has nothing to charge on.
+  return cart.lines.some((l) => l.variantId) ? bp : 0;
+}
+
+/** The cart with the service charge line added, the way the server prices and stores the bill. */
+export function withServiceCharge(cart: Cart, store: ServiceChargeStore): Cart {
+  const bp = serviceChargeRate(cart, store);
+  if (!bp) return cart;
+  const taxId = cart.refundOfOrderId ? (cart.serviceChargeTaxId ?? null) : (store.serviceChargeTaxId ?? null);
+  const line = { ...serviceChargeLine(SERVICE_CHARGE_LINE_ID, bp, taxId), uom: "unit" as const };
+  return { ...cart, lines: [...cart.lines, line] };
+}
+
+/** The line's id while the bill is on screen; completeOrder gives it a fresh one, as line ids are unique. */
+export const SERVICE_CHARGE_LINE_ID = "00000000-0000-4000-8000-000000005c01";
 
 /** Price changes and discounts above this need a manager PIN. */
 export const CASHIER_MAX_DISCOUNT_BP = 1000;

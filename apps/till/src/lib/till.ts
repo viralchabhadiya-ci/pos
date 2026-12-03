@@ -108,19 +108,23 @@ export async function addCashMove(sessionId: string, userId: string, kind: "in" 
 
 /** Saves a paid order and queues it for sync in one local transaction. */
 export async function completeOrder(
-  cart: Cart,
+  billed: Cart,
   payments: PaymentInput[],
   cashierId: string,
   /** Made when payment starts, so card payments can point at the order before it exists. */
   orderId: string = crypto.randomUUID(),
   /** Promotions already worked into the cart's lines (see promoteCart). */
   promotions: AppliedPromotion[] = [],
+  /** A tip given with this sale, for a member of staff: paid with the bill, outside VAT. */
+  tip: { amount: number; staffId: string } | null = null,
 ): Promise<LocalOrder> {
   const setup = await getSetup();
   if (!setup) throw new Error("Device is not paired");
+  // Line ids are unique across orders; the service charge line is shown under a fixed id.
+  const cart: Cart = { ...billed, lines: billed.lines.map((l) => (l.serviceChargeBp ? { ...l, id: crypto.randomUUID() } : l)) };
   const taxes = await taxMap();
   const totals = cartTotals(cart, taxes);
-  const payment = checkPayments(totals.total, payments, setup.store.cashRoundingStep);
+  const payment = checkPayments(totals.total + (tip?.amount ?? 0), payments, setup.store.cashRoundingStep);
   if (!payment.complete) throw new Error("Payment does not cover the total");
   const loyalty = await getLoyalty();
   const earned =
@@ -148,6 +152,8 @@ export async function completeOrder(
       refundOfOrderId: cart.refundOfOrderId,
       ...(cart.webOrderId ? { webOrderId: cart.webOrderId } : {}),
       ...(cart.tabId ? { tabId: cart.tabId } : {}),
+      ...(tip ? { tip } : {}),
+      ...(cart.serviceChargeOffBy ? { serviceChargeWaivedBy: cart.serviceChargeOffBy } : {}),
       orderDiscountBp: cart.orderDiscountBp,
       createdAt: new Date().toISOString(),
       lines: cart.lines.map(({ uom: _uom, listPrice: _list, sentQty: _sent, ...l }) => ({
@@ -180,6 +186,8 @@ export interface ShiftSummary {
   orderCount: number;
   total: number;
   taxTotal: number;
+  /** Tips taken in the shift. They are in the payments below but are staff's, not sales. */
+  tips: number;
   byKind: Record<string, number>;
 }
 
@@ -201,6 +209,7 @@ export async function shiftSummary(session: Session): Promise<ShiftSummary> {
     orderCount: orders.length,
     total: orders.reduce((s, o) => s + o.totals.total, 0),
     taxTotal: orders.reduce((s, o) => s + o.totals.taxTotal, 0),
+    tips: orders.reduce((s, o) => s + (o.tip?.amount ?? 0), 0),
     byKind,
   };
 }

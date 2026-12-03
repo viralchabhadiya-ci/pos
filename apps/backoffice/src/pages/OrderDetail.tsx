@@ -17,6 +17,9 @@ interface Bill {
   taxTotal: number;
   total: number;
   cashRounding: number;
+  /** Given to staff with the bill, on top of the total and outside VAT. */
+  tip?: number;
+  tipStaffName?: string | null;
   totalsMismatch: boolean;
   pointsEarned?: number;
   storeName: string;
@@ -38,6 +41,7 @@ interface Bill {
     gross: number;
     note: string | null;
     giftCardCode?: string | null;
+    serviceChargeBp?: number | null;
   }[];
   payments: {
     kind: string;
@@ -128,6 +132,7 @@ export function OrderDetail({ id }: { id: string }) {
                     <tr key={l.lineNo}>
                       <td>
                         <span className="cell-main">{l.name}</span>
+                        {l.serviceChargeBp && <span className="cell-sub">{bp(l.serviceChargeBp)} of the bill</span>}
                         {l.giftCardCode && <span className="cell-sub tnum">Card {l.giftCardCode} · outside the scope of VAT</span>}
                         {l.discount > 0 && (
                           <span className="cell-sub">
@@ -136,8 +141,8 @@ export function OrderDetail({ id }: { id: string }) {
                         )}
                         {l.note && <span className="cell-sub">{l.note}</span>}
                       </td>
-                      <td className="num">{qty(l.qty)}</td>
-                      <td className="num hide-xs">{money(l.unitPrice)}</td>
+                      <td className="num">{l.serviceChargeBp ? "" : qty(l.qty)}</td>
+                      <td className="num hide-xs">{l.serviceChargeBp ? "" : money(l.unitPrice)}</td>
                       <td className="num strong">{money(l.gross)}</td>
                     </tr>
                   ))}
@@ -166,6 +171,12 @@ export function OrderDetail({ id }: { id: string }) {
               <dd className="num">{money(b.taxTotal)}</dd>
               <dt className="grand">Total</dt>
               <dd className="num grand">{aed(b.total)}</dd>
+              {!!b.tip && (
+                <>
+                  <dt>Tip{b.tipStaffName ? ` for ${b.tipStaffName}` : ""}</dt>
+                  <dd className="num">{money(b.tip)}</dd>
+                </>
+              )}
             </dl>
           </section>
 

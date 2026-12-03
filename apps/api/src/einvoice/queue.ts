@@ -104,10 +104,10 @@ export async function loadDocument(db: Db, einvoiceId: string, settings: EInvoic
 
   const lines = await db.query(
     `SELECT l.line_no AS "lineNo", l.name, l.qty, l.net, l.tax, l.gross, l.tax_rate_bp AS "rateBp",
-            tx.kind AS "taxKind", v.sku, v.barcode, p.uom
+            tx.kind AS "taxKind", v.sku, v.barcode, COALESCE(p.uom, 'unit') AS uom
        FROM order_lines l
-       JOIN variants v ON v.id = l.variant_id
-       JOIN products p ON p.id = v.product_id
+       LEFT JOIN variants v ON v.id = l.variant_id
+       LEFT JOIN products p ON p.id = v.product_id
        LEFT JOIN taxes tx ON tx.id = l.tax_id
       WHERE l.order_id = $1 AND l.gift_card_code IS NULL ORDER BY l.line_no`,
     [r.orderId],

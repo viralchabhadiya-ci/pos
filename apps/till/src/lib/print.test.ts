@@ -56,7 +56,7 @@ describe("notes, receipt QR and shift reports", () => {
   });
 
   it("prints the Z report with expected, counted and the difference", () => {
-    const summary = { openingCash: 50_000, cashSales: 1_100, cashIn: 0, cashOut: 2_000, expectedCash: 49_100, orderCount: 3, total: 4_000, taxTotal: 190, byKind: { cash: 1_100, card: 2_900 } };
+    const summary = { openingCash: 50_000, cashSales: 1_100, cashIn: 0, cashOut: 2_000, expectedCash: 49_100, orderCount: 3, total: 4_000, taxTotal: 190, tips: 0, byKind: { cash: 1_100, card: 2_900 } };
     const doc = shiftReportDoc({ ...setup, register: { id: "r", code: "R1", name: "Counter 1" } } as DeviceSetup, { seq: 4, openedAt: "2026-10-22T04:00:00Z" }, summary, {
       kind: "Z",
       userName: "Rahul",
