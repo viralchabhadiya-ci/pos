@@ -586,7 +586,7 @@ async function closeTabForOrder(tx: Tx, device: DeviceContext, orderId: string, 
  * (an order cancelled meanwhile, or one already handed over) are logged rather than refused.
  */
 async function handOverWebOrder(tx: Tx, device: DeviceContext, orderId: string, webOrderId: string, cashierId: string) {
-  const { rows } = await tx.query("SELECT id, number, status, order_id FROM web_orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE", [
+  const { rows } = await tx.query("SELECT id, number, status, order_id, paid_at FROM web_orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE", [
     webOrderId,
     device.tenantId,
   ]);
@@ -597,6 +597,14 @@ async function handOverWebOrder(tx: Tx, device: DeviceContext, orderId: string, 
     return;
   }
   if (w.status === "cancelled") await audit(tx, device, cashierId, "web_order.collected_after_cancel", "web_order", w.id, { number: w.number });
+  // Paid by card on the kiosk: the sale must carry that card payment, or the guest was charged and also asked to pay.
+  if (w.paid_at) {
+    const onSale = await tx.query(
+      `SELECT 1 FROM payments p JOIN card_transactions c ON c.id = p.card_transaction_id WHERE p.order_id = $1 AND c.web_order_id = $2 AND c.status = 'approved'`,
+      [orderId, w.id],
+    );
+    if (!onSale.rowCount) await audit(tx, device, cashierId, "web_order.kiosk_paid_other_way", "web_order", w.id, { number: w.number, orderId });
+  }
   await tx.query("UPDATE orders SET web_order_id = $2 WHERE id = $1", [orderId, w.id]);
   await tx.query("UPDATE web_orders SET status = 'collected', collected_at = now(), order_id = $2 WHERE id = $1", [w.id, orderId]);
 }

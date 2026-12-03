@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { DeviceContext } from "../app.js";
 import { HttpError } from "../errors.js";
-import { ProviderUnreachable, type PaymentProvider, type ProviderResult, type TerminalRequest } from "../payments/index.js";
+import { askTerminal, checkTerminal, FINAL } from "../payments/terminal.js";
 import { audit } from "./audit.js";
 import { withTx } from "../db.js";
 
@@ -16,8 +16,6 @@ const StartSchema = z.object({
   /** For a refund to the card: the card payment being refunded. */
   refundOf: z.string().uuid().optional(),
 });
-
-const FINAL = new Set(["approved", "declined", "cancelled", "failed"]);
 
 /** What the till sees about a card payment. */
 function view(row: Record<string, unknown>) {
@@ -44,12 +42,6 @@ export async function cardRoutes(app: FastifyInstance) {
     return rows[0] as { id: string; name: string; provider: string; terminal_ref: string } | undefined;
   }
 
-  function providerOf(name: string): PaymentProvider {
-    const p = app.paymentProviders.get(name);
-    if (!p) throw new HttpError(503, "provider_unavailable", `Card provider "${name}" is not set up on this server`);
-    return p;
-  }
-
   async function load(id: string, device: DeviceContext) {
     const { rows } = await app.db.query(
       `SELECT c.*, t.name AS terminal_name, t.provider, t.terminal_ref, o.provider_ref AS original_ref
@@ -62,69 +54,16 @@ export async function cardRoutes(app: FastifyInstance) {
     return rows[0];
   }
 
-  const request = (row: Record<string, unknown>): TerminalRequest => ({
-    id: row.id as string,
-    kind: row.kind as "sale" | "refund",
-    amount: row.amount as number,
-    currency: row.currency as string,
-    terminalRef: row.terminal_ref as string,
-    originalRef: (row.original_ref as string | null) ?? null,
-  });
-
-  /**
-   * Stores what the provider said. A final answer is never overwritten, so a late or
-   * repeated status call cannot turn an approved payment back into something else.
-   */
-  async function save(id: string, result: ProviderResult | { status: "unknown"; message: string }) {
-    const r = result as ProviderResult;
-    const { rows } = await app.db.query(
-      `UPDATE card_transactions SET status = $2, provider_ref = COALESCE($3, provider_ref), auth_code = COALESCE($4, auth_code),
-              card_brand = COALESCE($5, card_brand), card_last4 = COALESCE($6, card_last4), message = $7,
-              wallet = COALESCE($8, wallet), updated_at = now()
-        WHERE id = $1 AND status NOT IN ('approved', 'declined', 'cancelled', 'failed')
-        RETURNING *`,
-      [id, r.status, r.providerRef ?? null, r.authCode ?? null, r.cardBrand ?? null, r.cardLast4 ?? null, r.message ?? null, r.wallet ?? null],
-    );
-    return rows[0];
-  }
-
-  async function ask(row: Record<string, unknown>, how: "start" | "status" | "cancel") {
-    const provider = providerOf(row.provider as string);
-    try {
-      const req = request(row);
-      const result =
-        how === "start"
-          ? await provider.start(req)
-          : how === "status"
-            ? await provider.status(req, (row.provider_ref as string) ?? null)
-            : await provider.cancel(req, (row.provider_ref as string) ?? null);
-      return await save(row.id as string, result);
-    } catch (err) {
-      if (!(err instanceof ProviderUnreachable)) throw err;
-      // The request may or may not have reached the terminal: the till must check again, never retry blind.
-      return await save(row.id as string, { status: "unknown", message: err.message });
-    }
-  }
+  const ask = (row: Record<string, unknown>, how: "start" | "status" | "cancel") => askTerminal(app, row, how);
 
   async function current(id: string, device: DeviceContext) {
     const row = await load(id, device);
     return view({ ...row, ...(await app.db.query("SELECT * FROM card_transactions WHERE id = $1", [id])).rows[0] });
   }
 
-  /** How long a start call may still be on its way to the terminal before a status check is worth asking. */
-  const START_GRACE_MS = 60_000;
-
-  /**
-   * Refreshes a payment that is not final. While the first request is still starting the
-   * terminal (nothing saved since the row was made), the provider is not asked yet: it may
-   * not know the payment, and the answer would be wrong.
-   */
+  /** Refreshes a payment that is not final (see checkTerminal). */
   async function recheck(id: string, device: DeviceContext) {
-    const row = await load(id, device);
-    const starting =
-      (row.updated_at as Date).getTime() === (row.created_at as Date).getTime() &&
-      Date.now() - (row.created_at as Date).getTime() < START_GRACE_MS;
-    if (!FINAL.has(row.status) && !starting) await ask(row, "status");
+    await checkTerminal(app, await load(id, device));
     return current(id, device);
   }
 

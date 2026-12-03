@@ -438,6 +438,13 @@ export const AR: Record<string, string> = {
   "Don't take": "لا تقبل",
   "Add to the bill": "أضف إلى الفاتورة",
   "Take payment": "استلم الدفع",
+  // Paid by card on the kiosk
+  "Paid, ready": "مدفوع، جاهز",
+  "Paying at the kiosk": "يدفع على الكشك",
+  "Paid on the kiosk": "دُفع على الكشك",
+  "Record sale": "سجّل البيع",
+  "This bill is AED {bill} but the guest paid AED {paid} on the kiosk. Put the items back as they ordered.": "قيمة هذه الفاتورة {bill} درهم بينما دفع الضيف {paid} درهم على الكشك. أعد الأصناف كما طلبها.",
+  "There is no card payment method to record this on.": "لا توجد طريقة دفع بالبطاقة لتسجيل هذا البيع عليها.",
   // Delivery platforms
   "Cancelled by the platform. Don't make it.": "ألغته منصة التوصيل. لا تحضّره.",
   "Saved here, but {platform} could not be reached. Tell them on their tablet or by phone.": "حُفظ هنا، لكن تعذّر الوصول إلى {platform}. أبلغهم عبر جهازهم أو بالهاتف.",

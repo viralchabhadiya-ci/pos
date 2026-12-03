@@ -25,6 +25,9 @@ interface Kiosk {
   name: string;
   token: string;
   lastSeenAt: string | null;
+  /** Whether guests may still pay at the counter (always, unless the kiosk has a card machine). */
+  counterPayment: boolean;
+  terminal: { id: string; name: string; provider: string } | null;
 }
 interface OpenTab {
   id: string;
@@ -908,8 +911,9 @@ function Ordering({ o, onChanged }: { o: Overview; onChanged: () => void }) {
           </button>
         </div>
         <p className="muted">
-          A tablet on a stand where guests order by themselves. It shows them a number; they pay at the till, which rings the order up from Online
-          orders, and the kitchen gets it under that number.
+          A tablet on a stand where guests order by themselves. It shows them a number. With a card machine linked to it they pay on the kiosk
+          and the kitchen gets the order at once; otherwise they pay at the till, which rings the order up from Online orders, and the kitchen
+          gets it under that number.
         </p>
         {!o.kiosks.length ? (
           <p className="muted">No kiosks yet.</p>
@@ -920,6 +924,26 @@ function Ordering({ o, onChanged }: { o: Overview; onChanged: () => void }) {
                 <span>
                   <strong>{k.name}</strong>
                   <span className="muted small">{k.lastSeenAt ? `Last used ${ago(k.lastSeenAt)}` : "Not opened yet"}</span>
+                  <span className="muted small">
+                    {k.terminal ? (
+                      `Card machine: ${k.terminal.name}`
+                    ) : (
+                      <>
+                        No card machine, guests pay at the counter. <a href="#/devices">Link one in Devices</a>
+                      </>
+                    )}
+                  </span>
+                  {k.terminal && (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={k.counterPayment}
+                        disabled={busy}
+                        onChange={(e) => void run(() => api(`/kiosks/${k.id}`, { method: "PUT", body: { name: k.name, counterPayment: e.target.checked } }), e.target.checked ? "Guests can pay at the counter too" : "Card only on this kiosk")}
+                      />
+                      <span>Guests can also pay at the counter</span>
+                    </label>
+                  )}
                 </span>
                 {link("k", k.token) && (
                   <a className="btn sm" href={link("k", k.token)!} target="_blank" rel="noreferrer">

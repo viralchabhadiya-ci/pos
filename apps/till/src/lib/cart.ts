@@ -1,3 +1,4 @@
+import type { KioskCard } from "./kioskPaid.js";
 import {
   applyPromotions,
   normalizeQty,
@@ -64,6 +65,8 @@ export interface Cart {
   delivery?: { name: string; code: string };
   /** A kiosk order: once paid it goes to the kitchen under the number the guest holds. */
   kioskNumber?: number;
+  /** A kiosk order the guest already paid by card at the kiosk: the sale only records that payment. */
+  paidAtKiosk?: KioskCard;
   /** A manager took the store's service charge off this bill. */
   serviceChargeOffBy?: string;
   /** On a refund: the service charge rate the original sale had, so the refund returns its share. */
@@ -234,7 +237,8 @@ export interface PromotedCart {
  * the original sale, so it is left as it is.
  */
 export function promoteCart(cart: Cart, env: PromoEnv, now = new Date()): PromotedCart {
-  if (cart.refundOfOrderId) return { cart, applied: [], unknownCodes: [] };
+  // A sale already paid at the kiosk stays at the amount the guest paid.
+  if (cart.refundOfOrderId || cart.paidAtKiosk) return { cart, applied: [], unknownCodes: [] };
   const res = applyPromotions(
     cart.lines.map((l) => {
       const p = l.variantId ? env.products.get(l.variantId) : undefined;

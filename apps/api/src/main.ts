@@ -6,6 +6,7 @@ import { startReportWorker } from "./reports/deliver.js";
 import { startWebhookWorker } from "./webhooks/deliver.js";
 import { startCampaignWorker } from "./crm/campaigns.js";
 import { startSoldOutWorker } from "./delivery/platform.js";
+import { startKioskPaymentWorker } from "./routes/kioskPay.js";
 
 const db = createPool();
 await migrate(db);
@@ -25,4 +26,7 @@ app.addHook("onClose", stopCampaigns);
 // Puts items sold out for delivery back on the platforms' menus when their time is up.
 const stopSoldOut = startSoldOutWorker(db, app.log);
 app.addHook("onClose", stopSoldOut);
+// Finishes kiosk card payments that were approved while nobody was watching the kiosk.
+const stopKioskPayments = startKioskPaymentWorker(app);
+app.addHook("onClose", stopKioskPayments);
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: process.env.HOST ?? "0.0.0.0" });

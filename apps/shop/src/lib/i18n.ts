@@ -96,6 +96,21 @@ export const AR: Record<string, string> = {
   "The staff will check it and send it to the kitchen.": "سيراجعه الموظفون ويرسلونه إلى المطبخ.",
   "On its way to the kitchen": "في طريقه إلى المطبخ",
   "It is on your table's bill. You pay at the end.": "أُضيف إلى فاتورة طاولتك. تدفع في النهاية.",
+  "Order here, pay by card or at the counter": "اطلب هنا وادفع بالبطاقة أو عند الكاشير",
+  "Order here, pay by card": "اطلب هنا وادفع بالبطاقة",
+  "Pay by card": "ادفع بالبطاقة",
+  "Pay at the counter": "ادفع عند الكاشير",
+  "Pay by card here, or take your number to the counter.": "ادفع بالبطاقة هنا، أو خذ رقمك إلى الكاشير.",
+  "You pay on the card machine next to this screen.": "تدفع على جهاز البطاقة بجانب هذه الشاشة.",
+  "Paid. Thank you!": "تم الدفع. شكراً لك!",
+  "Your order is ready. Please collect it at the counter.": "طلبك جاهز. يرجى استلامه من الكاشير.",
+  "We'll call your number when your order is ready.": "سننادي رقمك عندما يصبح طلبك جاهزاً.",
+  "This order was cancelled.": "تم إلغاء هذا الطلب.",
+  "The card machine is being used": "جهاز البطاقة قيد الاستخدام",
+  "The payment did not go through": "لم تتم عملية الدفع",
+  "Tap, insert or swipe your card on the card machine.": "قرّب بطاقتك أو أدخلها أو مرّرها على جهاز البطاقة.",
+  "Waiting for your card…": "في انتظار بطاقتك…",
+  "Cancel payment": "إلغاء الدفع",
 };
 
 let lang: Lang = (() => {
