@@ -350,8 +350,28 @@ are on the online menu (Online store → Products), with their choices, in Engli
   from Online orders and the kitchen gets the ticket under that number. A kiosk starts again after 90 seconds
   without a touch.
 
-Limits: 3 orders waiting per table, 60 an hour per network. Paying on the kiosk itself (card on the stand) is not
-in this version. Migration `127_dine_in.sql`.
+Limits: 3 orders waiting per table, 60 an hour per network. Migration `127_dine_in.sql`.
+
+#### Paying by card on the kiosk
+
+Back office → Tills & devices → **Add terminal** → *Stands at: A self-order kiosk* (one terminal per kiosk; real
+providers are added as adapters, today only the simulator). The kiosk then offers **Pay by card** (and **Pay at
+the counter**, unless you untick *Guests can also pay at the counter* under Restaurant → QR & kiosks).
+
+- The amount is the order's total on the server, never sent by the kiosk page. The kiosk follows the payment
+  by polling; a payment id made on the page means a double tap or a retry is one charge, and the database allows
+  one charge going or done per order. One guest at a time uses the card machine.
+- When the card is **approved** the order is paid and goes to the kitchen at once (under its number, split by
+  kitchen station); Ready on the kitchen screen shows "ready" on the kiosk. This is finished by whichever asks first:
+  the kiosk, the till's order list, or a background check every 15 seconds, so a closed kiosk page loses nothing.
+- Declined or cancelled: the order stays waiting; the guest can try again, pay at the counter (if allowed) or cancel.
+  A kiosk that takes card only drops unpaid orders older than 30 minutes from its waiting limit.
+- On the till, Online orders shows **Paid by card** with the card; **Record sale** creates the sale with that card
+  payment (same order id, no second charge, no new kitchen ticket) so it is on the books and can be refunded to
+  the card from any till with a terminal. A kiosk card payment no till recorded is listed under *Needs a look*
+  after 3 hours (and in the owner's alerts). An order with a card payment cannot be cancelled: record the sale and refund.
+
+Migration `132_kiosk_card_payment.sql`.
 
 ### Delivery platforms (Talabat, Deliveroo, Careem, Noon Food)
 

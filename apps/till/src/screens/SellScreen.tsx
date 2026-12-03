@@ -30,7 +30,8 @@ import { publishDisplay, receiptUrl } from "../lib/display.js";
 import type { PayLink } from "../lib/payLinks.js";
 import { aed, money, qtyText, tryParseMoney } from "../lib/format.js";
 import { itemCount, t } from "../lib/i18n.js";
-import { logTillEvent } from "../lib/till.js";
+import { matchesKioskCard, kioskPayment } from "../lib/kioskPaid.js";
+import { completeOrder, logTillEvent } from "../lib/till.js";
 import { useScaleRules } from "../lib/scale.js";
 import { useScale } from "../lib/scaleReader.js";
 import { ScaleWeight } from "../components/ScaleSetup.js";
@@ -100,7 +101,8 @@ export function SellScreen({ setup, user, session }: Props) {
   const restaurant = diningTables.length > 0;
   const tabs = useTabs(restaurant, online);
   const webOrders = useWebOrders(online);
-  const newWebOrders = webOrders.orders?.filter((o) => o.status === "new").length ?? 0;
+  // New orders to look at, and kiosk orders paid by card that still need their sale recorded.
+  const newWebOrders = webOrders.orders?.filter((o) => o.status === "new" || (o.channel === "kiosk" && !!o.paidAt)).length ?? 0;
   const loyalty = useLoyalty();
   // Happy-hour promotions start and stop by the clock, so the sale is re-priced each minute.
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
@@ -479,7 +481,8 @@ export function SellScreen({ setup, user, session }: Props) {
     // In a restaurant, a sale paid at the counter (not on a table) goes to the kitchen as it is paid.
     // Items of a split part the kitchen hasn't had yet go to it under the table's name.
     // A delivery order's kitchen ticket went out when it was accepted.
-    if ((restaurant || cart.kioskNumber) && !isRefund && !cart.tabId && !cart.delivery) {
+    // A kiosk order paid by card went to the kitchen when it was paid.
+    if ((restaurant || cart.kioskNumber) && !isRefund && !cart.tabId && !cart.delivery && !cart.paidAtKiosk) {
       const lines = kitchenLines({ ...cart, kitchenVoids: [] });
       const label = split
         ? tabLabel(split.rest)
@@ -504,8 +507,26 @@ export function SellScreen({ setup, user, session }: Props) {
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
+  /** A kiosk order the guest paid by card on the kiosk: the sale records that card payment, nothing is charged again. */
+  const recordKioskSale = async () => {
+    const card = cart.paidAtKiosk;
+    if (!card) return;
+    if (!matchesKioskCard(cart, totals.total)) {
+      return setNotice(t("This bill is AED {bill} but the guest paid AED {paid} on the kiosk. Put the items back as they ordered.", { bill: money(totals.total), paid: money(card.amount) }));
+    }
+    const method = (await db.paymentMethods.filter((m) => m.active && m.kind === "card").toArray())[0];
+    if (!method) return setNotice(t("There is no card payment method to record this on."));
+    try {
+      // The sale has the order's own id, so the card payment (made for that order) is on this bill.
+      finish(await completeOrder(charged, [kioskPayment(card, method.id)], user.id, cart.webOrderId ?? undefined, promoted.applied));
+    } catch (err) {
+      setNotice((err as Error).message);
+    }
+  };
+
   /** A cashier's refund needs a manager (or the owner from their phone) before money goes back. */
   const startPaying = () => {
+    if (cart.paidAtKiosk) return void recordKioskSale();
     if (!isRefund) return setPaying(true);
     const amount = Math.abs(totals.total);
     // Approved once for this refund; asked again only if it has grown since.
@@ -903,7 +924,7 @@ export function SellScreen({ setup, user, session }: Props) {
               </>
             )}
             <button type="button" className="btn primary pay" disabled={!cart.lines.length} onClick={startPaying}>
-              <span>{isRefund ? t("Refund") : t("Pay")}</span>
+              <span>{isRefund ? t("Refund") : cart.paidAtKiosk ? t("Record sale") : t("Pay")}</span>
               <span>{aed(totals.total)}</span>
             </button>
           </div>

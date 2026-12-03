@@ -15,8 +15,15 @@ interface Terminal {
   provider: string;
   terminalRef: string;
   active: boolean;
-  registerId: string;
-  registerName: string;
+  registerId: string | null;
+  registerName: string | null;
+  kioskId: string | null;
+  kioskName: string | null;
+  storeName: string;
+}
+interface KioskOption {
+  id: string;
+  name: string;
   storeName: string;
 }
 interface CardTx {
@@ -51,6 +58,7 @@ const WALLET: Record<string, string> = { apple_pay: "Apple Pay", google_pay: "Go
 export function CardTerminals({ registers }: { registers: Register[] }) {
   const terminals = useLoad(() => api<{ terminals: Terminal[] }>("/terminals"), []);
   const providers = useLoad(() => api<{ providers: { id: string; label: string }[] }>("/terminal-providers"), []);
+  const kiosks = useLoad(() => api<{ kiosks: KioskOption[] }>("/kiosks"), []);
   const [editing, setEditing] = useState<Terminal | "new" | null>(null);
   const [filter, setFilter] = useState<"all" | "problem">("all");
   const txs = useLoad(() => api<{ transactions: CardTx[]; count: number }>(`/card-transactions?status=${filter}&limit=30`), [filter]);
@@ -65,8 +73,8 @@ export function CardTerminals({ registers }: { registers: Register[] }) {
           </button>
         </div>
         <p className="muted small">
-          Link a card terminal to a till and the till sends the amount to it; the cashier never types it. A payment whose answer is lost is
-          checked again, never charged twice.
+          Link a card terminal to a till and the till sends the amount to it; the cashier never types it. Link one to a self-order kiosk and
+          guests pay on it themselves. A payment whose answer is lost is checked again, never charged twice.
         </p>
         {terminals.error ? (
           <ErrorState message={terminals.error} onRetry={terminals.reload} />
@@ -83,7 +91,7 @@ export function CardTerminals({ registers }: { registers: Register[] }) {
               <thead>
                 <tr>
                   <th scope="col">Terminal</th>
-                  <th scope="col">Till</th>
+                  <th scope="col">Stands at</th>
                   <th scope="col" className="hide-sm">Provider</th>
                   <th scope="col">
                     <span className="sr-only">Actions</span>
@@ -99,7 +107,7 @@ export function CardTerminals({ registers }: { registers: Register[] }) {
                       {!t.active && <span className="badge">Off</span>}
                     </td>
                     <td>
-                      {t.registerName}
+                      {t.kioskName ? `Kiosk · ${t.kioskName}` : t.registerName}
                       <span className="cell-sub">{t.storeName}</span>
                     </td>
                     <td className="hide-sm">{providers.data?.providers.find((p) => p.id === t.provider)?.label ?? t.provider}</td>
@@ -131,7 +139,7 @@ export function CardTerminals({ registers }: { registers: Register[] }) {
         {filter === "problem" && (
           <p className="muted small">
             Charges older than 10 minutes that are on no bill (the sale was not finished), or that never got an answer. Refund them from the
-            till or check them with the bank.
+            till or check them with the bank. Card payments made on a kiosk are listed after 3 hours if no till has recorded the sale.
           </p>
         )}
         {txs.error ? (
@@ -190,6 +198,7 @@ export function CardTerminals({ registers }: { registers: Register[] }) {
         <TerminalDialog
           terminal={editing === "new" ? null : editing}
           registers={registers}
+          kiosks={kiosks.data?.kiosks ?? []}
           providers={providers.data.providers}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -205,12 +214,14 @@ export function CardTerminals({ registers }: { registers: Register[] }) {
 function TerminalDialog({
   terminal,
   registers,
+  kiosks,
   providers,
   onClose,
   onSaved,
 }: {
   terminal: Terminal | null;
   registers: Register[];
+  kiosks: KioskOption[];
   providers: { id: string; label: string }[];
   onClose: () => void;
   onSaved: () => void;
@@ -218,7 +229,9 @@ function TerminalDialog({
   const toast = useToast();
   const [form, setForm] = useState({
     name: terminal?.name ?? "",
+    place: (terminal?.kioskId ? "kiosk" : "till") as "till" | "kiosk",
     registerId: terminal?.registerId ?? registers[0]?.id ?? "",
+    kioskId: terminal?.kioskId ?? kiosks[0]?.id ?? "",
     provider: terminal?.provider ?? providers[0]?.id ?? "",
     terminalRef: terminal?.terminalRef ?? "",
     active: terminal?.active ?? true,
@@ -232,14 +245,17 @@ function TerminalDialog({
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (!form.name.trim()) errs.name = "Give it a name the cashier will recognise, like Counter 1 terminal.";
+    if (form.place === "kiosk" && !form.kioskId) errs.kioskId = "Add a kiosk first (Restaurant, QR codes and kiosks).";
     if (!form.terminalRef.trim()) errs.terminalRef = "Enter the terminal ID from the provider (on the device or in their portal).";
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setBusy(true);
     setFormError(null);
     try {
-      if (terminal) await api(`/terminals/${terminal.id}`, { method: "PUT", body: form });
-      else await api("/terminals", { body: form });
+      const { place, registerId, kioskId, ...rest } = form;
+      const body = { ...rest, registerId: place === "till" ? registerId : null, kioskId: place === "kiosk" ? kioskId : null };
+      if (terminal) await api(`/terminals/${terminal.id}`, { method: "PUT", body });
+      else await api("/terminals", { body });
       toast(`${form.name} saved`);
       onSaved();
     } catch (err) {
@@ -255,17 +271,41 @@ function TerminalDialog({
         <Field label="Name" required error={errors.name}>
           {(p) => <input {...p} value={form.name} onChange={(e) => set("name", e.target.value)} autoFocus maxLength={80} />}
         </Field>
-        <Field label="Till">
+        <Field label="Stands at">
           {(p) => (
-            <select {...p} value={form.registerId} onChange={(e) => set("registerId", e.target.value)}>
-              {registers.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name} · {r.storeName}
-                </option>
-              ))}
+            <select {...p} value={form.place} onChange={(e) => set("place", e.target.value as "till" | "kiosk")}>
+              <option value="till">A till</option>
+              <option value="kiosk" disabled={kiosks.length === 0}>
+                A self-order kiosk
+              </option>
             </select>
           )}
         </Field>
+        {form.place === "till" ? (
+          <Field label="Till">
+            {(p) => (
+              <select {...p} value={form.registerId} onChange={(e) => set("registerId", e.target.value)}>
+                {registers.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} · {r.storeName}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        ) : (
+          <Field label="Kiosk" error={errors.kioskId}>
+            {(p) => (
+              <select {...p} value={form.kioskId} onChange={(e) => set("kioskId", e.target.value)}>
+                {kiosks.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name} · {k.storeName}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
         <Field label="Provider" hint="More providers are added as merchant agreements are signed.">
           {(p) => (
             <select {...p} value={form.provider} onChange={(e) => set("provider", e.target.value)}>

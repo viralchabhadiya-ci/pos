@@ -33,6 +33,8 @@ export interface Menu {
   store: { name: string; nameAr: string | null };
   table: { name: string } | null;
   open: boolean;
+  /** At a kiosk: whether a card machine stands beside it, and whether the counter is still an option. */
+  payment: { card: boolean; counter: boolean } | null;
   categories: { id: string; name: string; nameAr: string | null }[];
   products: Item[];
   modifierGroups: Group[];
@@ -49,6 +51,14 @@ interface Placed {
   token: string;
   number: string;
   short: number;
+  /** The guest chose to pay by card on the kiosk. */
+  pay?: boolean;
+}
+interface CardPayment {
+  id: string;
+  status: "pending" | "unknown" | "approved" | "declined" | "cancelled" | "failed";
+  amount: number;
+  message: string | null;
 }
 interface Status {
   short: number;
@@ -56,6 +66,25 @@ interface Status {
   lines: { name: string; qty: number; modifiers: string[] }[];
   total: number;
   cancelReason: string | null;
+  /** Kiosk orders: paid by card (the order is with the kitchen), and how the card payment stands. */
+  paid?: boolean;
+  payment?: CardPayment | null;
+  counterPayment?: boolean;
+}
+
+export type PayPhase = "starting" | "waiting" | "paid" | "failed" | "gone";
+
+/**
+ * Where a kiosk guest is in paying by card, from what the server says. A payment the machine has not
+ * answered yet (or could not be reached for) is still waiting: the guest is never told it failed
+ * when it may yet go through.
+ */
+export function payPhase(s: Pick<Status, "paid" | "status" | "payment"> | null, starting: boolean): PayPhase {
+  if (!s) return "starting";
+  if (s.status === "cancelled") return "gone";
+  if (s.paid || s.payment?.status === "approved") return "paid";
+  if (!s.payment) return starting ? "starting" : "failed";
+  return s.payment.status === "pending" || s.payment.status === "unknown" ? "waiting" : "failed";
 }
 
 /** Same item made the same way is one line, whatever order the choices were tapped in. */
@@ -91,6 +120,10 @@ function savePicks(token: string, lines: PickLine[]) {
 const KIOSK_IDLE_MS = 90_000;
 /** How long a kiosk shows the order number before starting again. */
 const KIOSK_DONE_MS = 25_000;
+/** A kiosk whose card payment failed gives the order up after this long without a touch. */
+const KIOSK_FAILED_MS = 60_000;
+/** How often the kiosk asks the server about a card payment (and the order's progress after it). */
+const PAY_POLL_MS = 2_000;
 
 /**
  * Ordering by the guest: from the QR code on the table (the staff add it to the table's bill)
@@ -168,7 +201,11 @@ export function DineIn({ kind, token }: { kind: "table" | "kiosk"; token: string
 
   if (placed)
     return kind === "kiosk" ? (
-      <KioskDone placed={placed} onNext={reset} />
+      placed.pay ? (
+        <KioskPay placed={placed} onNext={reset} onCounter={() => setPlaced({ ...placed, pay: false })} />
+      ) : (
+        <KioskDone placed={placed} onNext={reset} />
+      )
     ) : (
       <TableStatus placed={placed} menu={menu} onMore={() => setPlaced(null)} />
     );
@@ -181,7 +218,7 @@ export function DineIn({ kind, token }: { kind: "table" | "kiosk"; token: string
     <main className={`page has-bar${kind === "kiosk" ? " kiosk" : ""}`}>
       <Header
         title={menu.business}
-        sub={menu.table ? t("Table {name}", { name: menu.table.name }) : kind === "kiosk" ? t("Order here, pay at the counter") : local(menu.store, lang)}
+        sub={menu.table ? t("Table {name}", { name: menu.table.name }) : kind === "kiosk" ? kioskSub(menu) : local(menu.store, lang)}
       />
       {kind === "table" && !menu.open && <p className="notice">{t("Ordering from the table is off right now. Here is the menu; the staff will take your order.")}</p>}
       {menu.products.length === 0 ? (
@@ -269,6 +306,9 @@ export function DineIn({ kind, token }: { kind: "table" | "kiosk"; token: string
     </main>
   );
 }
+
+const kioskSub = (menu: Menu) =>
+  menu.payment?.card ? (menu.payment.counter ? t("Order here, pay by card or at the counter") : t("Order here, pay by card")) : t("Order here, pay at the counter");
 
 const optionsTotal = (optionIds: string[], groups: Group[]) =>
   groups.flatMap((g) => g.options).reduce((s, o) => s + (optionIds.includes(o.id) ? o.price : 0), 0);
@@ -393,6 +433,8 @@ function OrderSheet({
   const [problem, setProblem] = useState<string | null>(null);
   // One id per attempt, so a retry after a dropped connection can't send the order twice.
   const orderId = useRef(crypto.randomUUID());
+  const card = kind === "kiosk" && !!menu.payment?.card;
+  const counter = kind !== "kiosk" || !card || !!menu.payment?.counter;
   const body = lines.map((l) => ({ variantId: l.variantId, qty: l.qty, optionIds: l.optionIds }));
   const key = JSON.stringify(body);
   const byId = new Map(menu.products.map((p) => [p.variantId, p]));
@@ -416,7 +458,7 @@ function OrderSheet({
   }, [key]);
   const fresh = !!quote && quote.lines.length === lines.length && quote.lines.every((q, i) => q.variantId === lines[i]!.variantId && q.qty === lines[i]!.qty);
 
-  const send = async () => {
+  const send = async (card: boolean) => {
     if (!fresh) return;
     setPlacing(true);
     setProblem(null);
@@ -428,7 +470,7 @@ function OrderSheet({
         lines: body,
         expectedTotal: quote!.total,
       });
-      onPlaced(p);
+      onPlaced({ ...p, pay: card });
     } catch (err) {
       const e = err as ApiError;
       setProblem(e.message);
@@ -494,12 +536,26 @@ function OrderSheet({
               <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
             </label>
             {problem && <Problem text={problem} />}
-            <button type="button" className="btn primary wide" disabled={placing || !fresh} onClick={() => void send()}>
-              {placing ? t("Sending…") : kind === "kiosk" ? t("Order and pay at the counter") : t("Send order")}
-              {fresh && !placing && <span className="tnum"> · {aed(quote.total)}</span>}
-            </button>
+            {card && (
+              <button type="button" className="btn primary wide" disabled={placing || !fresh} onClick={() => void send(true)}>
+                {placing ? t("Sending…") : t("Pay by card")}
+                {fresh && !placing && <span className="tnum"> · {aed(quote.total)}</span>}
+              </button>
+            )}
+            {(!card || counter) && (
+              <button type="button" className={card ? "btn outline wide" : "btn primary wide"} disabled={placing || !fresh} onClick={() => void send(false)}>
+                {placing ? t("Sending…") : kind === "kiosk" ? (card ? t("Pay at the counter") : t("Order and pay at the counter")) : t("Send order")}
+                {fresh && !placing && !card && <span className="tnum"> · {aed(quote.total)}</span>}
+              </button>
+            )}
             <p className="muted small center-text">
-              {kind === "kiosk" ? t("Take your number to the counter to pay.") : t("The staff check your order and add it to your table's bill. You pay at the end.")}
+              {kind !== "kiosk"
+                ? t("The staff check your order and add it to your table's bill. You pay at the end.")
+                : card
+                  ? counter
+                    ? t("Pay by card here, or take your number to the counter.")
+                    : t("You pay on the card machine next to this screen.")
+                  : t("Take your number to the counter to pay.")}
             </p>
           </>
         )}
@@ -522,6 +578,156 @@ function KioskDone({ placed, onNext }: { placed: Placed; onNext: () => void }) {
       <p className="lead">{t("Please pay at the counter. We'll call your number.")}</p>
       <button type="button" className="btn primary wide" onClick={onNext}>
         {t("New order")}
+      </button>
+    </main>
+  );
+}
+
+/**
+ * The guest pays by card at the kiosk: the card machine beside it is asked for the order's total.
+ * The page only follows what the server says, so a closed or frozen page never loses a payment.
+ */
+function KioskPay({ placed, onNext, onCounter }: { placed: Placed; onNext: () => void; onCounter: () => void }) {
+  const [s, setS] = useState<Status | null>(null);
+  const [problem, setProblem] = useState<ApiError | null>(null);
+  const [starting, setStarting] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+  // One id per attempt, so a request sent twice (a dropped connection, a double tap) is one payment.
+  const paymentId = useRef(crypto.randomUUID());
+  const base = `dine-in/orders/${encodeURIComponent(placed.token)}`;
+
+  const start = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await shopApi(`${base}/pay`, { id: paymentId.current });
+    } catch (err) {
+      setProblem(err as ApiError);
+    }
+    setStarting(false);
+    setBusy(false);
+    setTick((n) => n + 1);
+  };
+  useEffect(() => {
+    void start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    shopApi<Status>(base)
+      .then((x) => live && setS(x))
+      .catch(() => {});
+    const timer = setTimeout(() => setTick((n) => n + 1), PAY_POLL_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [base, tick]);
+
+  const phase = problem && problem.status !== 0 && !s?.payment ? "failed" : payPhase(s, starting);
+  const counter = !!s?.counterPayment;
+
+  const again = () => {
+    paymentId.current = crypto.randomUUID();
+    void start();
+  };
+  const stop = async () => {
+    setBusy(true);
+    await shopApi(`${base}/pay/cancel`, {}).catch(() => {});
+    setBusy(false);
+    setTick((n) => n + 1);
+  };
+  const giveUp = () => {
+    void shopApi(`${base}/cancel`, {}).catch(() => {});
+    onNext();
+  };
+
+  // The number stays up for a while, then the kiosk starts again for the next guest.
+  useEffect(() => {
+    if (phase !== "paid" && phase !== "gone") return;
+    const timer = setTimeout(onNext, KIOSK_DONE_MS);
+    return () => clearTimeout(timer);
+  }, [phase, onNext]);
+  // A guest who walked away after a failed payment: the unpaid order is dropped and the kiosk starts again.
+  useEffect(() => {
+    if (phase !== "failed") return;
+    let timer = setTimeout(giveUp, KIOSK_FAILED_MS);
+    const touched = () => {
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, KIOSK_FAILED_MS);
+    };
+    window.addEventListener("pointerdown", touched);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointerdown", touched);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  const total = s?.total ?? s?.payment?.amount ?? null;
+  const number = (
+    <>
+      <p className="muted">{t("Your number")}</p>
+      <p className="big-number tnum">{placed.short}</p>
+    </>
+  );
+
+  if (phase === "paid")
+    return (
+      <main className="page center kiosk-done" aria-live="polite">
+        <p className="paid-mark" aria-hidden="true">
+          ✓
+        </p>
+        <h1 className="lead">{t("Paid. Thank you!")}</h1>
+        {number}
+        <p className="lead">{s?.status === "ready" ? t("Your order is ready. Please collect it at the counter.") : t("We'll call your number when your order is ready.")}</p>
+        <button type="button" className="btn primary wide" onClick={onNext}>
+          {t("New order")}
+        </button>
+      </main>
+    );
+  if (phase === "gone")
+    return (
+      <main className="page center kiosk-done" aria-live="polite">
+        <h1 className="lead">{t("This order was cancelled.")}</h1>
+        <button type="button" className="btn primary wide" onClick={onNext}>
+          {t("New order")}
+        </button>
+      </main>
+    );
+  if (phase === "failed")
+    return (
+      <main className="page center kiosk-done" aria-live="assertive">
+        <h1 className="lead">{problem?.code === "terminal_busy" ? t("The card machine is being used") : t("The payment did not go through")}</h1>
+        {(problem?.message ?? s?.payment?.message) && (
+          <p className="muted" dir="auto">
+            {problem?.message ?? s?.payment?.message}
+          </p>
+        )}
+        {total !== null && <p className="total-big tnum">{aed(total)}</p>}
+        <button type="button" className="btn primary wide" disabled={busy} onClick={again}>
+          {t("Try again")}
+        </button>
+        {counter && (
+          <button type="button" className="btn outline wide" onClick={onCounter}>
+            {t("Pay at the counter")}
+          </button>
+        )}
+        <button type="button" className="btn ghost wide" onClick={giveUp}>
+          {t("Cancel order")}
+        </button>
+      </main>
+    );
+  return (
+    <main className="page center kiosk-done" aria-live="polite" aria-busy="true">
+      {number}
+      <h1 className="lead">{t("Tap, insert or swipe your card on the card machine.")}</h1>
+      {total !== null && <p className="total-big tnum">{aed(total)}</p>}
+      <p className="muted pulse">{t("Waiting for your card…")}</p>
+      <button type="button" className="btn ghost wide" disabled={busy || starting} onClick={() => void stop()}>
+        {t("Cancel payment")}
       </button>
     </main>
   );

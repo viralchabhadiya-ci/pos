@@ -55,9 +55,9 @@ export async function loadAlerts(db: Db, tenantId: string, storeIds: string[] | 
       p,
     ),
     db.query(
-      `SELECT c.id, c.kind, c.amount, c.status, r.name AS register, COUNT(*) OVER ()::int AS n
-         FROM card_transactions c JOIN registers r ON r.id = c.register_id
-        WHERE c.tenant_id = $1 AND ($2::uuid[] IS NULL OR r.store_id = ANY($2::uuid[])) AND ${CARD_PROBLEM_SQL}
+      `SELECT c.id, c.kind, c.amount, c.status, COALESCE(r.name, k.name) AS register, COUNT(*) OVER ()::int AS n
+         FROM card_transactions c LEFT JOIN registers r ON r.id = c.register_id LEFT JOIN kiosks k ON k.id = c.kiosk_id
+        WHERE c.tenant_id = $1 AND ($2::uuid[] IS NULL OR COALESCE(r.store_id, k.store_id) = ANY($2::uuid[])) AND ${CARD_PROBLEM_SQL}
         ORDER BY c.created_at DESC LIMIT ${ITEMS}`,
       p,
     ),

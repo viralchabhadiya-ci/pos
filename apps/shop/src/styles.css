@@ -648,6 +648,12 @@ textarea {
 .page.kiosk .product { flex-direction: column; align-items: stretch; min-height: 150px; }
 .page.kiosk .add { min-height: 56px; font-size: 18px; }
 .page.kiosk .chip { min-height: 52px; font-size: 18px; }
-.kiosk-done { text-align: center; gap: var(--space-4); }
+.kiosk-done { text-align: center; gap: var(--space-4); align-items: center; }
 .big-number { font-size: clamp(96px, 22vw, 200px); font-weight: 800; line-height: 1; margin: 0; color: var(--accent); }
 .lead { font-size: 22px; margin: 0; }
+.total-big { font-size: 40px; font-weight: 700; margin: 0; }
+.paid-mark { width: 88px; height: 88px; border-radius: 50%; background: var(--accent); color: var(--on-accent, #fff); display: grid; place-items: center; font-size: 52px; margin: 0; }
+.kiosk-done .btn.wide { max-width: 420px; width: 100%; min-height: 60px; font-size: 20px; }
+.pulse { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }

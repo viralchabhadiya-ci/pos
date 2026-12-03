@@ -105,7 +105,9 @@ export async function restaurantRoutes(app: FastifyInstance) {
     );
     const store = await app.db.query(`SELECT table_ordering FROM stores WHERE id = $1`, [storeId]);
     const kiosks = await app.db.query(
-      `SELECT id, name, token, last_seen_at AS "lastSeenAt" FROM kiosks WHERE store_id = $1 AND tenant_id = $2 AND active ORDER BY created_at`,
+      `SELECT k.id, k.name, k.token, k.last_seen_at AS "lastSeenAt", k.counter_payment AS "counterPayment",
+              (SELECT json_build_object('id', t.id, 'name', t.name, 'provider', t.provider) FROM payment_terminals t WHERE t.kiosk_id = k.id AND t.active) AS terminal
+         FROM kiosks k WHERE k.store_id = $1 AND k.tenant_id = $2 AND k.active ORDER BY k.created_at`,
       [storeId, ctx.tenantId],
     );
     const online = await app.db.query(`SELECT COUNT(*)::int AS n FROM products WHERE tenant_id = $1 AND online AND active`, [ctx.tenantId]);
@@ -165,7 +167,7 @@ export async function restaurantRoutes(app: FastifyInstance) {
     await app.db.query(`INSERT INTO kiosks (id, tenant_id, store_id, name, token) VALUES ($1, $2, $3, $4, $5)`, [id, ctx.tenantId, body.storeId, body.name, token]);
     await adminAudit(app.db, ctx, "kiosk.create", "kiosk", id, { name: body.name });
     reply.status(201);
-    return { id, name: body.name, token, lastSeenAt: null };
+    return { id, name: body.name, token, lastSeenAt: null, counterPayment: true, terminal: null };
   });
 
   async function loadKiosk(tenantId: string, storeIds: string[] | null, id: string) {
@@ -174,6 +176,31 @@ export async function restaurantRoutes(app: FastifyInstance) {
     if (!k || (storeIds && !storeIds.includes(k.store_id))) throw notFound("Kiosk");
     return k;
   }
+
+  /** Every kiosk the admin can see, for linking card terminals to them. */
+  app.get("/kiosks", async (req) => {
+    const ctx = await app.authAdmin(req);
+    const { rows } = await app.db.query(
+      `SELECT k.id, k.name, s.name AS "storeName" FROM kiosks k JOIN stores s ON s.id = k.store_id
+        WHERE k.tenant_id = $1 AND k.active AND ($2::uuid[] IS NULL OR s.id = ANY($2::uuid[])) ORDER BY s.code, k.created_at`,
+      [ctx.tenantId, ctx.storeIds],
+    );
+    return { kiosks: rows };
+  });
+
+  /** Renames a kiosk, and sets whether guests may still pay at the counter (only once it has a card terminal). */
+  app.put<{ Params: { id: string } }>("/kiosks/:id", async (req) => {
+    const ctx = await app.authAdmin(req);
+    const k = await loadKiosk(ctx.tenantId, ctx.storeIds, z.string().uuid().parse(req.params.id));
+    const body = z.object({ name: z.string().trim().min(1, "Give the kiosk a name").max(60), counterPayment: z.boolean() }).parse(req.body);
+    if (!body.counterPayment) {
+      const t = await app.db.query("SELECT 1 FROM payment_terminals WHERE kiosk_id = $1 AND active", [k.id]);
+      if (!t.rowCount) throw new HttpError(409, "no_terminal", "Link a card terminal to this kiosk before turning off paying at the counter.");
+    }
+    await app.db.query("UPDATE kiosks SET name = $2, counter_payment = $3 WHERE id = $1", [k.id, body.name, body.counterPayment]);
+    await adminAudit(app.db, ctx, "kiosk.update", "kiosk", k.id, { name: body.name, counterPayment: body.counterPayment });
+    return { ok: true };
+  });
 
   app.post<{ Params: { id: string } }>("/kiosks/:id/new-link", async (req) => {
     const ctx = await app.authAdmin(req);
@@ -188,6 +215,7 @@ export async function restaurantRoutes(app: FastifyInstance) {
     const ctx = await app.authAdmin(req);
     const k = await loadKiosk(ctx.tenantId, ctx.storeIds, z.string().uuid().parse(req.params.id));
     await app.db.query(`UPDATE kiosks SET active = false WHERE id = $1`, [k.id]);
+    await app.db.query(`UPDATE payment_terminals SET active = false, updated_at = now() WHERE kiosk_id = $1 AND active`, [k.id]);
     await adminAudit(app.db, ctx, "kiosk.delete", "kiosk", k.id, { name: k.name });
     return { ok: true };
   });

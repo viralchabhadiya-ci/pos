@@ -3,6 +3,7 @@ import { Icon } from "../components/Icon.js";
 import { Modal } from "../components/Modal.js";
 import { OfflineError, request } from "../lib/api.js";
 import { addItem, emptyCart, setCustomer, updateLine, type Cart, type LineModifier, type SellableItem } from "../lib/cart.js";
+import { atPaidPrices, kioskCardLabel, type KioskCard } from "../lib/kioskPaid.js";
 import { money } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
 import { beep, clock as countdown } from "./KitchenScreen.js";
@@ -34,6 +35,10 @@ export interface WebOrder {
   acceptedAt?: string | null;
   riderName?: string | null;
   riderAt?: string | null;
+  /** Kiosk orders: when the guest's card payment at the kiosk was approved, which card, and whether one is going now. */
+  paidAt?: string | null;
+  card?: KioskCard | null;
+  cardPending?: boolean;
 }
 
 /** Adds an order's items to a sale, made the way the guest chose. */
@@ -159,11 +164,13 @@ export function WebOrdersDialog({
     if (missing.length) return setProblem(t("Not on this till: {names}", { names: missing.join(", ") }));
     setWorking(o.id);
     setProblem(null);
+    const paid = o.channel === "kiosk" && o.paidAt && o.card ? o.card : null;
     let cart: Cart = {
       ...emptyCart(),
       webOrderId: o.id,
       webOrderNumber: o.number,
       ...(o.channel === "kiosk" ? { kioskNumber: Number(o.pickupCode) } : {}),
+      ...(paid ? { paidAtKiosk: paid } : {}),
       ...(o.channel === "delivery" ? { delivery: { name: o.platformName ?? t("Delivery"), code: o.externalCode ?? o.number } } : {}),
     };
     if (o.customerId) {
@@ -174,6 +181,8 @@ export function WebOrdersDialog({
       cart = setCustomer(cart, c ? { id: c.id, name: c.name, phone: c.phone, priceListId: c.priceListId, points: c.points } : { id: o.customerId, name: o.name ?? "", phone: o.phone, priceListId: null });
     }
     cart = addWebLines(cart, o, byId);
+    // A kiosk order paid by card is recorded at the prices the guest paid, even if the till's have changed since.
+    if (paid) cart = atPaidPrices(cart, o.lines);
     setWorking(null);
     onRingUp(cart);
   };
@@ -230,7 +239,13 @@ export function WebOrdersDialog({
                     : o.channel === "table"
                       ? t("From the table QR")
                       : o.channel === "kiosk"
-                        ? t("To pay")
+                        ? o.paidAt
+                          ? o.status === "ready"
+                            ? t("Paid, ready")
+                            : t("Paid by card")
+                          : o.cardPending
+                            ? t("Paying at the kiosk")
+                            : t("To pay")
                         : t(STATUS[o.status])}
                 </span>
                 {o.channel === "delivery" && o.status === "new" && o.acceptBy && (
@@ -250,6 +265,11 @@ export function WebOrdersDialog({
                 </div>
               )}
               {o.channel !== "online" && o.name && <div className="web-order-who">{o.name}</div>}
+              {o.channel === "kiosk" && o.card && (
+                <div className="web-order-who">
+                  <Icon name="check" size={16} /> {t("Paid on the kiosk")} · {kioskCardLabel(o.card)}
+                </div>
+              )}
               {o.channel === "delivery" && o.riderName && (
                 <div className="web-order-who">
                   <Icon name="bike" size={16} /> {o.riderName}
@@ -326,8 +346,8 @@ export function WebOrdersDialog({
                         {t("Packed and ready")}
                       </button>
                     )}
-                    <button type="button" className="btn primary" disabled={working === o.id} onClick={() => void ringUp(o)}>
-                      {o.channel === "kiosk" ? t("Take payment") : t("Ring up")}
+                    <button type="button" className="btn primary" disabled={working === o.id || (o.channel === "kiosk" && !!o.cardPending && !o.paidAt)} onClick={() => void ringUp(o)}>
+                      {o.channel === "kiosk" ? (o.paidAt && o.card ? t("Record sale") : t("Take payment")) : t("Ring up")}
                     </button>
                   </>
                 )}

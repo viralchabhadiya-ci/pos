@@ -74,9 +74,15 @@ export async function kitchenRoutes(app: FastifyInstance) {
           ).rowCount
         : 0;
     if (status === "ready" && rows[0].web_order_id && !waiting) {
-      await readyOrder(app.db, { tenantId: device.tenantId, storeIds: [device.storeId], userId: null }, rows[0].web_order_id).catch((err) => {
-        if (!(err instanceof HttpError)) throw err;
-      });
+      const channel = (await app.db.query("SELECT channel FROM web_orders WHERE id = $1", [rows[0].web_order_id])).rows[0]?.channel;
+      if (channel === "kiosk") {
+        // A guest's kiosk order is ready to collect: their screen and the till both show it.
+        await app.db.query("UPDATE web_orders SET status = 'ready', ready_at = now() WHERE id = $1 AND status = 'accepted'", [rows[0].web_order_id]);
+      } else {
+        await readyOrder(app.db, { tenantId: device.tenantId, storeIds: [device.storeId], userId: null }, rows[0].web_order_id).catch((err) => {
+          if (!(err instanceof HttpError)) throw err;
+        });
+      }
     }
     return (await app.db.query(`${TICKET_SELECT} WHERE k.id = $1`, [id])).rows[0];
   });

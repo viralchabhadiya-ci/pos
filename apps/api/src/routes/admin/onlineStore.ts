@@ -56,6 +56,10 @@ export async function moveWebOrder(
     if (!w) throw notFound("Online order");
     if (w.status === n.to) return { status: w.status, changed: false };
     if (!n.from.includes(w.status)) throw new HttpError(409, "wrong_state", `${w.number} is ${w.status}`);
+    if (step === "cancel") {
+      const card = await tx.query("SELECT 1 FROM card_transactions WHERE web_order_id = $1 AND kind = 'sale' AND status IN ('pending', 'unknown', 'approved') LIMIT 1", [id]);
+      if (card.rowCount) throw new HttpError(409, "paid_by_card", `${w.number} has a card payment. Record the sale and refund it to the card instead.`);
+    }
     await tx.query(
       // Getting an order ready also counts as accepting it.
       `UPDATE web_orders SET status = $2, ${n.at} = now()${n.to === "ready" ? ", accepted_at = COALESCE(accepted_at, now())" : ""}${

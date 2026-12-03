@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withTx, type Db, type Tx } from "../db.js";
 import { HttpError } from "../errors.js";
+import { cancelKioskOrder, cancelKioskPayment, kioskPaymentView, loadKioskOrder, startKioskPayment } from "./kioskPay.js";
 import { grossOf, storeProducts, taxMap } from "./shop.js";
 
 /** Orders one network can send in an hour (a restaurant's guests often share its Wi-Fi). */
@@ -159,7 +160,19 @@ export async function dineInRoutes(app: FastifyInstance) {
   for (const kind of ["table", "kiosk"] as const) {
     app.get<{ Params: { token: string } }>(`/shop-api/${kind}/:token`, async (req, reply) => {
       const place = await loadPlace(app.db, kind, req.params.token);
-      if (kind === "kiosk") await app.db.query("UPDATE kiosks SET last_seen_at = now() WHERE id = $1", [place.kioskId]);
+      // What a kiosk offers at the end: the card machine beside it, and whether the counter is still an option.
+      let payment: { card: boolean; counter: boolean } | null = null;
+      if (kind === "kiosk") {
+        const k = (
+          await app.db.query(
+            `UPDATE kiosks SET last_seen_at = now() WHERE id = $1
+             RETURNING counter_payment AS counter, EXISTS (SELECT 1 FROM payment_terminals t WHERE t.kiosk_id = kiosks.id AND t.active) AS card`,
+            [place.kioskId],
+          )
+        ).rows[0];
+        // Without a card machine the counter is the only way, whatever the setting says.
+        payment = { card: k.card, counter: k.card ? k.counter : true };
+      }
       const m = await menu(app.db, place);
       reply.header("cache-control", "no-store").header("x-robots-tag", "noindex");
       return {
@@ -168,6 +181,7 @@ export async function dineInRoutes(app: FastifyInstance) {
         store: { name: place.store, nameAr: place.storeAr },
         table: place.tableName ? { name: place.tableName } : null,
         open: place.open,
+        payment,
         ...m,
       };
     });
@@ -191,8 +205,10 @@ export async function dineInRoutes(app: FastifyInstance) {
 
       const recent = await app.db.query("SELECT COUNT(*)::int AS n FROM web_orders WHERE ip = $1 AND created_at > now() - interval '1 hour'", [req.ip]);
       if (recent.rows[0].n >= MAX_PER_IP_HOUR) throw new HttpError(429, "too_many_orders", "Too many orders from this network. Ask the staff.");
+      // A kiosk that takes card only has no counter to clear its unpaid orders, so old ones stop counting.
       const waiting = await app.db.query(
-        `SELECT COUNT(*)::int AS n FROM web_orders WHERE status = 'new' AND ${kind === "table" ? "table_id" : "kiosk_id"} = $1`,
+        `SELECT COUNT(*)::int AS n FROM web_orders WHERE status = 'new' AND ${kind === "table" ? "table_id" : "kiosk_id"} = $1
+            AND created_at > now() - interval '${kind === "kiosk" ? "30 minutes" : "100 years"}'`,
         [kind === "table" ? place.tableId : place.kioskId],
       );
       if (waiting.rows[0].n >= (kind === "table" ? MAX_WAITING_PER_TABLE : MAX_WAITING_PER_KIOSK)) {
@@ -225,19 +241,52 @@ export async function dineInRoutes(app: FastifyInstance) {
     });
   }
 
+  /** Pays a waiting kiosk order by card: the card machine at the kiosk is asked for the order's total. */
+  app.post<{ Params: { token: string } }>("/shop-api/dine-in/orders/:token/pay", async (req, reply) => {
+    const t = Token.safeParse(req.params.token);
+    if (!t.success) throw new HttpError(404, "not_found", "Order not found");
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.body);
+    reply.header("cache-control", "no-store");
+    const order = await loadKioskOrder(app.db, t.data);
+    await startKioskPayment(app, order, id);
+    return kioskPaymentView(app, await loadKioskOrder(app.db, t.data), false);
+  });
+
+  /** Stops the card payment the guest started (the machine may say it went through; then the order is paid). */
+  app.post<{ Params: { token: string } }>("/shop-api/dine-in/orders/:token/pay/cancel", async (req, reply) => {
+    const t = Token.safeParse(req.params.token);
+    if (!t.success) throw new HttpError(404, "not_found", "Order not found");
+    reply.header("cache-control", "no-store");
+    return cancelKioskPayment(app, await loadKioskOrder(app.db, t.data));
+  });
+
+  /** The guest gives up on an order they have not paid (not allowed once paid or while a card payment is going). */
+  app.post<{ Params: { token: string } }>("/shop-api/dine-in/orders/:token/cancel", async (req, reply) => {
+    const t = Token.safeParse(req.params.token);
+    if (!t.success) throw new HttpError(404, "not_found", "Order not found");
+    reply.header("cache-control", "no-store");
+    return cancelKioskOrder(app, await loadKioskOrder(app.db, t.data));
+  });
+
   /** The guest's view of their order, by its private link: waiting, added to the bill, or not taken. */
   app.get<{ Params: { token: string } }>("/shop-api/dine-in/orders/:token", async (req, reply) => {
     const t = Token.safeParse(req.params.token);
-    const { rows } = t.success
-      ? await app.db.query(
-          `SELECT number, seq % 1000 AS short, channel, status, lines, total, cancel_reason AS "cancelReason", created_at AS "createdAt"
-             FROM web_orders WHERE token = $1 AND channel IN ('table', 'kiosk')`,
-          [t.data],
-        )
-      : { rows: [] };
-    if (!rows[0]) throw new HttpError(404, "not_found", "Order not found");
+    const found = t.success ? await app.db.query("SELECT channel FROM web_orders WHERE token = $1 AND channel IN ('table', 'kiosk')", [t.data]) : { rows: [] };
+    if (!found.rows[0]) throw new HttpError(404, "not_found", "Order not found");
     reply.header("cache-control", "no-store").header("x-robots-tag", "noindex");
+    // A kiosk order may have a card payment going; asking here also finishes one the kiosk page missed.
+    const pay = found.rows[0].channel === "kiosk" ? await kioskPaymentView(app, await loadKioskOrder(app.db, t.data!)) : null;
+    const { rows } = await app.db.query(
+      `SELECT w.number, w.seq % 1000 AS short, w.channel, w.status, w.lines, w.total, w.cancel_reason AS "cancelReason", w.created_at AS "createdAt",
+              COALESCE(k.counter_payment, true) OR NOT EXISTS (SELECT 1 FROM payment_terminals pt WHERE pt.kiosk_id = w.kiosk_id AND pt.active) AS "counterPayment"
+         FROM web_orders w LEFT JOIN kiosks k ON k.id = w.kiosk_id WHERE w.token = $1`,
+      [t.data],
+    );
     const o = rows[0];
-    return { ...o, lines: (o.lines as { name: string; qty: number; modifiers?: { name: string }[] }[]).map((l) => ({ name: l.name, qty: l.qty, modifiers: (l.modifiers ?? []).map((m) => m.name) })) };
+    return {
+      ...o,
+      ...(pay ?? {}),
+      lines: (o.lines as { name: string; qty: number; modifiers?: { name: string }[] }[]).map((l) => ({ name: l.name, qty: l.qty, modifiers: (l.modifiers ?? []).map((m) => m.name) })),
+    };
   });
 }

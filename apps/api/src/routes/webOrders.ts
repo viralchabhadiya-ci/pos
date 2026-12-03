@@ -4,6 +4,7 @@ import { HttpError } from "../errors.js";
 import { audit } from "./audit.js";
 import { moveWebOrder } from "./admin/onlineStore.js";
 import { acceptOrder, readyOrder, rejectOrder } from "../delivery/platform.js";
+import { sweepKioskPayments } from "./kioskPay.js";
 
 /**
  * Online orders on the till: the list for this store, marking them ready, and loading one
@@ -12,11 +13,16 @@ import { acceptOrder, readyOrder, rejectOrder } from "../delivery/platform.js";
 export async function webOrderTillRoutes(app: FastifyInstance) {
   app.get("/web-orders", async (req) => {
     const device = await app.authenticate(req);
+    // A guest's card payment at a kiosk may have been approved while no page was watching.
+    await sweepKioskPayments(app, device.storeId).catch((err) => app.log.error(err, "kiosk payment check failed"));
     const { rows } = await app.db.query(
       `SELECT w.id, w.number, w.status, w.name, w.phone, w.note, w.lines, w.total, w.pickup_code AS "pickupCode", w.customer_id AS "customerId",
               w.created_at AS "createdAt", w.ready_at AS "readyAt", w.channel, w.table_id AS "tableId", d.name AS "tableName", k.name AS "kioskName",
               dc.name AS "platformName", dc.provider, w.external_code AS "externalCode", w.accept_by AS "acceptBy", w.prep_minutes AS "prepMinutes",
-              w.accepted_at AS "acceptedAt", w.rider_name AS "riderName", w.rider_at AS "riderAt"
+              w.accepted_at AS "acceptedAt", w.rider_name AS "riderName", w.rider_at AS "riderAt", w.paid_at AS "paidAt",
+              (SELECT json_build_object('id', c.id, 'brand', c.card_brand, 'last4', c.card_last4, 'wallet', c.wallet, 'amount', c.amount)
+                 FROM card_transactions c WHERE c.web_order_id = w.id AND c.kind = 'sale' AND c.status = 'approved' LIMIT 1) AS "card",
+              EXISTS (SELECT 1 FROM card_transactions c WHERE c.web_order_id = w.id AND c.kind = 'sale' AND c.status IN ('pending', 'unknown')) AS "cardPending"
          FROM web_orders w LEFT JOIN dining_tables d ON d.id = w.table_id LEFT JOIN kiosks k ON k.id = w.kiosk_id
          LEFT JOIN delivery_channels dc ON dc.id = w.delivery_channel_id
         WHERE w.tenant_id = $1 AND w.store_id = $2 AND w.status IN ('new', 'accepted', 'ready')
