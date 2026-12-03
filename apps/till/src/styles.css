@@ -682,3 +682,6 @@ small.block { display: block; }
 .tip-row { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: var(--space-3); align-items: center; }
 .tip-row input, .tip-row select { min-width: 0; }
 .tip .small { margin: 0; font-size: var(--text-sm); }
+
+/* Kitchen stations: the station's name on a ticket of a screen that shows several. */
+.kds-station { display: inline-block; margin-inline-start: var(--space-2); padding: 1px 10px; border-radius: 999px; font-size: 14px; font-weight: 700; background: var(--surface-2); color: var(--fg); border: 1px solid var(--line-strong); vertical-align: middle; }

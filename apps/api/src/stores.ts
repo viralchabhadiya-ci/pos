@@ -46,6 +46,7 @@ const HQ_WRITE = [
   /^\/products\/[^/]+$/,
   /^\/products\/[^/]+\/stores$/,
   /^\/categories(\/|$)/,
+  /^\/kitchen-stations(\/|$)/,
   /^\/taxes(\/|$)/,
   /^\/price-lists(\/|$)/,
   /^\/promotions(\/|$)/,

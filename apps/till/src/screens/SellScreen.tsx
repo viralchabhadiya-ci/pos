@@ -48,6 +48,7 @@ import { useSyncStatus } from "../lib/useSync.js";
 import { OfflineError, request } from "../lib/api.js";
 import { kitchenDoc, printOnHub } from "../lib/print.js";
 import { queueKitchenTicket } from "../lib/till.js";
+import { stationGroups } from "../lib/stations.js";
 import { cartOf, closeTab, kitchenLines, markSent, saveTab, tabLabel, TabConflict, useTabs, voidSent, type RemoteTab } from "../lib/tabs.js";
 import type { DiningTable, ModifierGroup } from "../lib/db.js";
 import type { LineModifier } from "../lib/cart.js";
@@ -387,9 +388,15 @@ export function SellScreen({ setup, user, session }: Props) {
     const ticket = { id: crypto.randomUUID(), tabId, label, guests, lines, userId: user.id, createdAt: new Date().toISOString() };
     await queueKitchenTicket(ticket);
     if (hub?.printer) {
-      printOnHub(kitchenDoc(ticket, { by: user.name, timezone: setup.store.timezone })).catch(() =>
-        setNotice(t("The kitchen ticket did not print. Kitchen screens still get it.")),
-      );
+      // One slip for each station, so the grill and the bar each get theirs.
+      const slips = await stationGroups(lines);
+      void (async () => {
+        try {
+          for (const g of slips) await printOnHub(kitchenDoc({ ...ticket, lines: g.lines }, { by: user.name, timezone: setup.store.timezone, station: g.station?.name }));
+        } catch {
+          setNotice(t("The kitchen ticket did not print. Kitchen screens still get it."));
+        }
+      })();
     }
   };
 

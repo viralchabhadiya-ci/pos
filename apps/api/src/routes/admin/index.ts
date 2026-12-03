@@ -27,6 +27,7 @@ import { hqRoutes } from "./hq.js";
 import { developerRoutes } from "./developers.js";
 import { onlinePaymentRoutes } from "./onlinePayments.js";
 import { serviceChargeRoutes } from "./serviceCharge.js";
+import { kitchenStationRoutes } from "./kitchenStations.js";
 
 /** The back office API for owners and managers, mounted under /admin. */
 export async function adminRoutes(app: FastifyInstance) {
@@ -58,4 +59,5 @@ export async function adminRoutes(app: FastifyInstance) {
   await app.register(developerRoutes);
   await app.register(onlinePaymentRoutes);
   await app.register(serviceChargeRoutes);
+  await app.register(kitchenStationRoutes);
 }

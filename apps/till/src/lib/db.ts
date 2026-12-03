@@ -3,7 +3,9 @@ import type { OrderSync, OrderTotals, PaymentCheck, PaymentMethodKind, Promotion
 
 /** Local copies of the catalog. Shapes match /sync/catalog. */
 export interface Tax { id: string; name: string; rateBp: number; priceIncluded: boolean; active: boolean }
-export interface Category { id: string; parentId: string | null; name: string; nameAr: string | null; sort: number; active: boolean }
+export interface Category { id: string; parentId: string | null; name: string; nameAr: string | null; sort: number; active: boolean; /** The kitchen station its items go to. */ stationId?: string | null }
+/** Where the kitchen makes a dish (grill, bar ...): a send is printed as one slip for each. */
+export interface KitchenStation { id: string; name: string; nameAr: string | null; sort: number; isDefault: boolean }
 export interface Product {
   id: string;
   categoryId: string | null;
@@ -13,6 +15,8 @@ export interface Product {
   taxId: string | null;
   /** Modifier groups offered when the item is added (restaurants). */
   modifierGroupIds?: string[];
+  /** The kitchen station it goes to; falls back to its category's. */
+  stationId?: string | null;
   active: boolean;
 }
 export interface ModifierOption { id: string; name: string; nameAr: string | null; price: number }
@@ -181,6 +185,7 @@ export class TillDb extends Dexie {
   priceListItems!: Table<PriceListItem, string>;
   modifierGroups!: Table<ModifierGroup, string>;
   diningTables!: Table<DiningTable, string>;
+  kitchenStations!: Table<KitchenStation, string>;
 
   constructor(name = "pos-till") {
     super(name);
@@ -201,6 +206,7 @@ export class TillDb extends Dexie {
     this.version(3).stores({ cardAttempts: "id, orderId, createdAt" });
     this.version(4).stores({ promotions: "id", priceLists: "id", priceListItems: "id, priceListId" });
     this.version(5).stores({ modifierGroups: "id", diningTables: "id" });
+    this.version(6).stores({ kitchenStations: "id" });
   }
 
   async getMeta<T>(key: string): Promise<T | undefined> {

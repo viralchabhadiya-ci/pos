@@ -21,6 +21,16 @@ export interface KitchenTicket {
   registerName: string | null;
   /** The delivery platform cancelled the order after the kitchen got it. */
   cancelledAt?: string | null;
+  /** The station this ticket is for, when the business has stations. */
+  stationId?: string | null;
+  stationName?: string | null;
+  stationNameAr?: string | null;
+}
+
+interface ScreenStation {
+  id: string;
+  name: string;
+  nameAr: string | null;
 }
 
 /** Minutes after which a ticket turns amber, then red. */
@@ -58,7 +68,10 @@ export function beep() {
  * items off, then bump a ticket to Ready (waiters see it on the floor) and Picked up.
  */
 export function KitchenScreen({ setup }: { setup: DeviceSetup }) {
-  useLang();
+  const lang = useLang();
+  // The stations this screen is set to; null when it shows every ticket.
+  const [stations, setStations] = useState<ScreenStation[] | null>(null);
+  const stationLabel = (s: { name: string; nameAr: string | null }) => (lang === "ar" && s.nameAr ? s.nameAr : s.name);
   const [tickets, setTickets] = useState<KitchenTicket[] | null>(null);
   const [recent, setRecent] = useState<KitchenTicket[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -71,8 +84,9 @@ export function KitchenScreen({ setup }: { setup: DeviceSetup }) {
 
   const load = useCallback(async () => {
     try {
-      const r = await request<{ tickets: KitchenTicket[]; recent: KitchenTicket[]; serverTime: string }>("/kitchen/tickets");
+      const r = await request<{ tickets: KitchenTicket[]; recent: KitchenTicket[]; stations?: ScreenStation[] | null; serverTime: string }>("/kitchen/tickets");
       offset.current = Date.parse(r.serverTime) - Date.now();
+      setStations(r.stations ?? null);
       if (pending.current) return;
       const ids = new Set(r.tickets.map((x) => x.id));
       if (known.current && r.tickets.some((x) => !known.current!.has(x.id) && x.status === "new")) beep();
@@ -134,7 +148,7 @@ export function KitchenScreen({ setup }: { setup: DeviceSetup }) {
     <div className="kds">
       <header className="kds-head">
         <div>
-          <strong>{t("Kitchen")}</strong>
+          <strong>{stations ? stations.map(stationLabel).join(" · ") : t("Kitchen")}</strong>
           <span className="muted">{setup.store.name}</span>
         </div>
         <div className="kds-counts" aria-live="polite">
@@ -199,7 +213,10 @@ export function KitchenScreen({ setup }: { setup: DeviceSetup }) {
             return (
               <li key={k.id} className={`kds-ticket ${k.status} ${isReady || k.cancelledAt ? "" : ageClass(age)}${k.cancelledAt ? " cancelled" : ""}`}>
                 <div className="kds-top">
-                  <span className="kds-label">{k.label}</span>
+                  <span className="kds-label">
+                    {k.label}
+                    {k.stationName && (!stations || stations.length > 1) && <span className="kds-station">{stationLabel({ name: k.stationName, nameAr: k.stationNameAr ?? null })}</span>}
+                  </span>
                   <span className="kds-age tnum" aria-label={t("Waiting {time}", { time: clock(age) })}>
                     {isReady ? t("Ready") : clock(age)}
                   </span>

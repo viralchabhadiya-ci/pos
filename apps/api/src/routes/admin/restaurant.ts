@@ -94,6 +94,15 @@ export async function restaurantRoutes(app: FastifyInstance) {
          FROM day`,
       [storeId, ctx.tenantId],
     );
+    // The same, by station (only when the business has any).
+    const byStation = await app.db.query(
+      `SELECT ks.id, ks.name, COUNT(*)::int AS tickets, COUNT(*) FILTER (WHERE k.status <> 'done')::int AS open,
+              ROUND(AVG(EXTRACT(EPOCH FROM k.ready_at - k.created_at)) FILTER (WHERE k.ready_at IS NOT NULL))::int AS "avgSeconds"
+         FROM kitchen_tickets k JOIN kitchen_stations ks ON ks.id = k.station_id JOIN stores s ON s.id = k.store_id
+        WHERE k.store_id = $1 AND k.tenant_id = $2 AND (k.created_at AT TIME ZONE s.timezone)::date = (now() AT TIME ZONE s.timezone)::date
+        GROUP BY ks.id, ks.name, ks.sort ORDER BY ks.sort, ks.name`,
+      [storeId, ctx.tenantId],
+    );
     const store = await app.db.query(`SELECT table_ordering FROM stores WHERE id = $1`, [storeId]);
     const kiosks = await app.db.query(
       `SELECT id, name, token, last_seen_at AS "lastSeenAt" FROM kiosks WHERE store_id = $1 AND tenant_id = $2 AND active ORDER BY created_at`,
@@ -105,7 +114,7 @@ export async function restaurantRoutes(app: FastifyInstance) {
       tables: tables.rows,
       openTabs: tabs.rows,
       modifierGroups: groups.rows,
-      kitchen: kitchen.rows[0],
+      kitchen: { ...kitchen.rows[0], byStation: byStation.rows },
       tableOrdering: store.rows[0]?.table_ordering ?? false,
       kiosks: kiosks.rows,
       menuProducts: online.rows[0].n as number,

@@ -107,6 +107,8 @@ export async function closeTab(tabId: string, userId: string, opts: { orderId?: 
 
 export interface TicketLine {
   lineId: string;
+  /** The product, which decides the kitchen station. */
+  variantId?: string | null;
   name: string;
   qty: number;
   modifiers: string[];
@@ -119,9 +121,9 @@ export function kitchenLines(cart: Cart): TicketLine[] {
   for (const l of cart.lines) {
     if (l.giftCardCode) continue;
     const delta = Math.round((l.qty - (l.sentQty ?? 0)) * 1000) / 1000;
-    if (delta !== 0) out.push({ lineId: l.id, name: l.name, qty: delta, modifiers: (l.modifiers ?? []).map((m) => m.name), note: l.note ?? null });
+    if (delta !== 0) out.push({ lineId: l.id, variantId: l.variantId, name: l.name, qty: delta, modifiers: (l.modifiers ?? []).map((m) => m.name), note: l.note ?? null });
   }
-  for (const [i, v] of (cart.kitchenVoids ?? []).entries()) out.push({ lineId: `void-${i}`, name: v.name, qty: -Math.abs(v.qty), modifiers: v.modifiers, note: null });
+  for (const [i, v] of (cart.kitchenVoids ?? []).entries()) out.push({ lineId: `void-${i}`, variantId: v.variantId, name: v.name, qty: -Math.abs(v.qty), modifiers: v.modifiers, note: null });
   return out;
 }
 
@@ -138,7 +140,7 @@ export function voidSent(cart: Cart, line: CartLine, qtyLeft: number): Cart {
   if (gone <= 0) return cart;
   return {
     ...cart,
-    kitchenVoids: [...(cart.kitchenVoids ?? []), { name: line.name, qty: gone, modifiers: (line.modifiers ?? []).map((m) => m.name) }],
+    kitchenVoids: [...(cart.kitchenVoids ?? []), { variantId: line.variantId, name: line.name, qty: gone, modifiers: (line.modifiers ?? []).map((m) => m.name) }],
   };
 }
 

@@ -9,6 +9,7 @@ import { api, errorText } from "../lib/api.js";
 import { aed, ago, money, tryParseMoney } from "../lib/format.js";
 import type { Me, Product } from "../lib/types.js";
 import { useLoad } from "../lib/useLoad.js";
+import { KitchenStations } from "./KitchenStations.js";
 import { ServiceCharge } from "./ServiceCharge.js";
 
 interface DiningTable {
@@ -59,6 +60,7 @@ interface KitchenToday {
   avgSeconds: number | null;
   maxSeconds: number | null;
   oldestOpenSeconds: number | null;
+  byStation?: { id: string; name: string; tickets: number; open: number; avgSeconds: number | null }[];
 }
 interface Overview {
   kitchen: KitchenToday;
@@ -81,7 +83,7 @@ function rule(g: Pick<Group, "minChoices" | "maxChoices">): string {
 /** Restaurants: each store's tables, the bills open on them now, and the choices items are made with. */
 export function Restaurant({ me, tab }: { me: Me; tab?: string }) {
   const hq = me.user.storeIds === null;
-  const current = tab === "bills" || tab === "modifiers" || tab === "ordering" || tab === "service" ? tab : "tables";
+  const current = tab === "bills" || tab === "modifiers" || tab === "ordering" || tab === "service" || tab === "stations" ? tab : "tables";
   const [storeId, setStoreId] = useState(me.stores[0]?.id ?? "");
   const data = useLoad(() => api<Overview>(`/restaurant?storeId=${encodeURIComponent(storeId)}`), [storeId]);
   const o = data.data;
@@ -93,7 +95,7 @@ export function Restaurant({ me, tab }: { me: Me; tab?: string }) {
           <h1>Restaurant</h1>
           <p className="muted">Tables on the till's floor plan, bills open on them, and choices like size, extras or “no onion”.</p>
         </div>
-        {me.stores.length > 1 && current !== "modifiers" && current !== "service" && (
+        {me.stores.length > 1 && current !== "modifiers" && current !== "service" && current !== "stations" && (
           <label className="inline-label">
             <span>Store</span>
             <select value={storeId} onChange={(e) => setStoreId(e.target.value)}>
@@ -113,6 +115,7 @@ export function Restaurant({ me, tab }: { me: Me; tab?: string }) {
             ["bills", `Open bills${o ? ` (${o.openTabs.length})` : ""}`, "#/restaurant/bills"],
             ["modifiers", "Choices", "#/restaurant/modifiers"],
             ["ordering", "QR & kiosks", "#/restaurant/ordering"],
+            ["stations", "Kitchen stations", "#/restaurant/stations"],
             ["service", "Service charge & tips", "#/restaurant/service"],
           ] as const
         ).map(([id, label, href]) => (
@@ -123,6 +126,8 @@ export function Restaurant({ me, tab }: { me: Me; tab?: string }) {
       </div>
       {current === "service" ? (
         <ServiceCharge me={me} />
+      ) : current === "stations" ? (
+        <KitchenStations me={me} />
       ) : data.error ? (
         <ErrorState message={data.error} onRetry={data.reload} />
       ) : !o ? (
@@ -374,6 +379,30 @@ function Kitchen({ k }: { k: KitchenToday }) {
           <dd className="tnum">{minutes(k.maxSeconds)}</dd>
         </div>
       </dl>
+      {!!k.byStation?.length && (
+        <div className="table-wrap">
+          <table className="table op-table">
+            <thead>
+              <tr>
+                <th>Station</th>
+                <th className="num">Tickets</th>
+                <th className="num">Open</th>
+                <th className="num">Average time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {k.byStation.map((s) => (
+                <tr key={s.id}>
+                  <td>{s.name}</td>
+                  <td className="num">{s.tickets}</td>
+                  <td className="num">{s.open}</td>
+                  <td className="num">{minutes(s.avgSeconds)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {k.oldestOpenSeconds !== null && k.oldestOpenSeconds > 20 * 60 && (
         <p className="notice warn">
           <Icon name="alert" /> One ticket has waited {minutes(k.oldestOpenSeconds)}.

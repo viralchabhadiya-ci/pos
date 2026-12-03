@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { DeviceContext } from "../app.js";
 import { withTx, type Db, type Tx } from "../db.js";
 import { HttpError } from "../errors.js";
+import { createTickets } from "../kitchen/tickets.js";
 
 /** A tab's cart is the till's own shape; the server keeps it whole and only checks its size. */
 const MAX_CART_BYTES = 256 * 1024;
@@ -28,6 +29,8 @@ const TicketSchema = z.object({
     .array(
       z.object({
         lineId: z.string().max(60),
+        /** The product, which decides the kitchen station. */
+        variantId: z.string().uuid().nullish(),
         name: z.string().min(1).max(200),
         qty: z.number().finite(),
         modifiers: z.array(z.string().max(100)).max(30).default([]),
@@ -187,12 +190,20 @@ export async function tabRoutes(app: FastifyInstance) {
       // The tab may not have reached the server yet; the ticket still counts.
       if (!rows[0]) body.tabId = null;
     }
-    const { rowCount } = await app.db.query(
-      `INSERT INTO kitchen_tickets (id, tenant_id, store_id, register_id, tab_id, label, guests, lines, created_by, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
-      [body.id, device.tenantId, device.storeId, device.registerId, body.tabId ?? null, body.label, body.guests ?? null, JSON.stringify(body.lines), body.userId, body.createdAt],
-    );
-    reply.status(rowCount ? 201 : 200);
-    return { id: body.id, status: rowCount ? "created" : "duplicate" };
+    // One ticket per station the items belong to (a single one when there are no stations).
+    const made = await createTickets(app.db, {
+      id: body.id,
+      tenantId: device.tenantId,
+      storeId: device.storeId,
+      registerId: device.registerId,
+      tabId: body.tabId ?? null,
+      label: body.label,
+      guests: body.guests ?? null,
+      lines: body.lines,
+      createdBy: body.userId,
+      createdAt: body.createdAt,
+    });
+    reply.status(made.created ? 201 : 200);
+    return { id: body.id, status: made.created ? "created" : "duplicate", tickets: made.tickets };
   });
 }

@@ -26,6 +26,7 @@ export const CATALOG_KINDS = [
   "scale",
   "modifierGroups",
   "tables",
+  "kitchenStations",
 ] as const;
 export type CatalogKind = (typeof CATALOG_KINDS)[number];
 
