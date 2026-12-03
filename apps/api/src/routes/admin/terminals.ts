@@ -112,7 +112,7 @@ export async function terminalRoutes(app: FastifyInstance) {
     const sql = where.join(" AND ");
     const count = await app.db.query(`SELECT COUNT(*)::int AS n FROM card_transactions c WHERE ${sql}`, [ctx.tenantId, ctx.storeIds]);
     const { rows } = await app.db.query(
-      `SELECT c.id, c.kind, c.amount, c.status, c.auth_code AS "authCode", c.card_brand AS "cardBrand", c.card_last4 AS "cardLast4",
+      `SELECT c.id, c.kind, c.amount, c.status, c.auth_code AS "authCode", c.card_brand AS "cardBrand", c.card_last4 AS "cardLast4", c.wallet,
               c.message, c.created_at AS "createdAt", t.name AS "terminalName", r.name AS "registerName",
               o.id AS "orderId", o.number AS "orderNumber"
          FROM card_transactions c JOIN payment_terminals t ON t.id = c.terminal_id JOIN registers r ON r.id = c.register_id

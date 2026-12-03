@@ -19,6 +19,8 @@ import { giftCardRoutes } from "./routes/giftCards.js";
 import { platformRoutes } from "./routes/platform.js";
 import { signupRoutes } from "./routes/signup.js";
 import { createProviders, type PaymentProvider } from "./payments/index.js";
+import { createLinkProviders, type LinkProvider, type LinkProviderId } from "./payments/links.js";
+import { payLinkRoutes } from "./routes/payLinks.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { staffRoutes } from "./routes/staff.js";
 import { unsubscribeRoutes } from "./routes/unsubscribe.js";
@@ -63,6 +65,8 @@ declare module "fastify" {
     authenticate: (req: FastifyRequest) => Promise<DeviceContext>;
     authAdmin: (req: FastifyRequest) => Promise<AdminContext>;
     paymentProviders: Map<string, PaymentProvider>;
+    /** Tabby, Tamara and card payment links, paid on the customer's phone. */
+    linkProviders: Map<LinkProviderId, LinkProvider>;
     mailer: Mailer;
     webhookOptions: DeliverOptions;
     senders: Senders;
@@ -71,7 +75,12 @@ declare module "fastify" {
 
 export async function buildApp(
   db: Db,
-  opts: { logger?: boolean; paymentProviders?: Map<string, PaymentProvider>; mailer?: Mailer; webhookOptions?: DeliverOptions; senders?: Senders } = {},
+  opts: {
+    logger?: boolean;
+    paymentProviders?: Map<string, PaymentProvider>;
+    linkProviders?: Map<LinkProviderId, LinkProvider>;
+    mailer?: Mailer; webhookOptions?: DeliverOptions; senders?: Senders;
+  } = {},
 ): Promise<FastifyInstance> {
   const app = Fastify({
     logger: opts.logger ?? false,
@@ -82,6 +91,7 @@ export async function buildApp(
   await app.register(cors, { origin: true });
   app.decorate("db", db);
   app.decorate("paymentProviders", opts.paymentProviders ?? createProviders());
+  app.decorate("linkProviders", opts.linkProviders ?? createLinkProviders());
   app.decorate("mailer", opts.mailer ?? createMailer());
   app.decorate("webhookOptions", opts.webhookOptions ?? deliverOptionsFromEnv());
   app.decorate("senders", opts.senders ?? createSenders(app.mailer));
@@ -156,6 +166,7 @@ export async function buildApp(
   await app.register(displayRoutes);
   await app.register(receiptPageRoutes);
   await app.register(cardRoutes);
+  await app.register(payLinkRoutes);
   await app.register(giftCardRoutes);
   await app.register(signupRoutes);
   await app.register(approvalRoutes);

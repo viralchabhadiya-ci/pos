@@ -682,3 +682,15 @@ textarea { width: 100%; font: inherit; padding: var(--space-2) var(--space-3); b
 .sold-out-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .row-actions.wrap { flex-wrap: wrap; }
 .panel-head.wrap { flex-wrap: wrap; align-items: flex-end; }
+
+/* Online payments */
+.op-providers { list-style: none; margin: 0; padding: 0; display: grid; }
+.op-providers li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.op-providers li:first-child { border-top: 0; }
+.op-providers .switch { align-items: flex-start; flex: 1 1 320px; }
+.op-providers .switch input { margin-top: 3px; }
+@media (max-width: 480px) {
+  .op-table th, .op-table td { padding-inline: var(--space-2); }
+  .op-table th:first-child, .op-table td:first-child { padding-inline-start: var(--space-3); }
+  .op-table th:last-child, .op-table td:last-child { padding-inline-end: var(--space-3); }
+}

@@ -1,7 +1,14 @@
 import { roundCash } from "./money.js";
 
-/** delivery: paid to a delivery platform (Talabat, Deliveroo, ...), which pays the store later. */
-export type PaymentMethodKind = "cash" | "card" | "card_manual" | "gift_card" | "points" | "delivery";
+/**
+ * delivery: paid to a delivery platform (Talabat, Deliveroo, ...), which pays the store later.
+ * bnpl: buy now, pay later (Tabby, Tamara), paid on the customer's phone.
+ * pay_link: a card payment link the customer opens on their phone.
+ */
+export const PAYMENT_METHOD_KINDS = ["cash", "card", "card_manual", "gift_card", "points", "delivery", "bnpl", "pay_link"] as const;
+export type PaymentMethodKind = (typeof PAYMENT_METHOD_KINDS)[number];
+/** Kinds paid on the customer's own phone through a payment link. */
+export const isLinkKind = (kind: string): kind is "bnpl" | "pay_link" => kind === "bnpl" || kind === "pay_link";
 
 export interface PaymentInput {
   id: string;
@@ -14,6 +21,8 @@ export interface PaymentInput {
   reference?: string;
   /** The integrated terminal's card payment behind this payment. */
   cardTransactionId?: string;
+  /** The payment link (Tabby, Tamara, card link) behind a bnpl or pay_link payment. */
+  payLinkId?: string;
   /** The gift card paid with (or refunded onto) on a gift_card payment. */
   giftCardCode?: string;
   /** Points spent (or given back on a refund) on a points payment. Always positive. */

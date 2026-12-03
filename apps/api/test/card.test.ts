@@ -204,3 +204,16 @@ describe("card terminal", () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+describe("phone wallets on the card terminal", () => {
+  it("records Apple Pay and Google Pay, and a plain card as no wallet", async () => {
+    const apple = (await settled((await start(1017)).json().id)).json();
+    expect(apple).toMatchObject({ status: "approved", wallet: "apple_pay" });
+    const google = (await settled((await start(1018)).json().id)).json();
+    expect(google.wallet).toBe("google_pay");
+    const card = (await settled((await start(1020)).json().id)).json();
+    expect(card.wallet).toBeNull();
+    const stored = await ctx.db.query("SELECT wallet FROM card_transactions WHERE id = $1", [apple.id]);
+    expect(stored.rows[0].wallet).toBe("apple_pay");
+  });
+});

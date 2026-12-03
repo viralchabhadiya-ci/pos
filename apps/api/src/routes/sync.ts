@@ -31,7 +31,7 @@ export async function syncRoutes(app: FastifyInstance) {
         .then((r) => r.rows),
       q(`SELECT id, product_id AS "productId", sku, barcode, extra_barcodes AS "extraBarcodes", plu, attributes, price, active
            FROM variants WHERE tenant_id = $1 AND updated_at > $2`),
-      q(`SELECT id, name, kind, active FROM payment_methods WHERE tenant_id = $1 AND updated_at > $2`),
+      q(`SELECT id, name, kind, provider, active FROM payment_methods WHERE tenant_id = $1 AND updated_at > $2`),
       // Staff limited to other stores cannot sign in on this till.
       app.db
         .query(

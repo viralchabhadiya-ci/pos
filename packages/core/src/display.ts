@@ -24,6 +24,16 @@ export const DisplayStateSchema = z.object({
   discountTotal: z.number().int(),
   total: z.number().int(),
   refund: z.boolean().optional(),
+  /** A payment link the customer scans to pay on their phone (Tabby, Tamara, card link). */
+  payLink: z
+    .object({
+      url: z.string().max(2000),
+      provider: z.string().max(60),
+      amount: z.number().int(),
+      instalments: z.number().int().min(1).max(12),
+    })
+    .nullable()
+    .optional(),
   paid: z
     .object({
       due: z.number().int(),

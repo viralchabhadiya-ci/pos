@@ -65,6 +65,8 @@ const HQ_WRITE = [
   /^\/online-store(\/|$)/,
   // Contracts with delivery platforms (commission, secrets) are HQ's; busy and sold-out are each store's.
   /^\/delivery-channels(\/|$)/,
+  // Which online payment providers the business takes, and its limits.
+  /^\/online-payments$/,
 ];
 
 /**

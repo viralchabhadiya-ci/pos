@@ -25,6 +25,7 @@ import {
 } from "../lib/cart.js";
 import { db, type DeviceSetup, type LocalOrder, type ParkedSale, type Session, type User } from "../lib/db.js";
 import { publishDisplay, receiptUrl } from "../lib/display.js";
+import type { PayLink } from "../lib/payLinks.js";
 import { aed, money, qtyText, tryParseMoney } from "../lib/format.js";
 import { itemCount, t } from "../lib/i18n.js";
 import { logTillEvent } from "../lib/till.js";
@@ -174,6 +175,9 @@ export function SellScreen({ setup, user, session }: Props) {
     else setApproval({ reason, ask: { ...ask, userId: user.id }, apply });
   };
 
+  // A payment link waiting for the customer: its QR code goes on the customer display too.
+  const [payLink, setPayLink] = useState<PayLink | null>(null);
+
   // The customer display follows the cart, then shows the change and the receipt QR.
   useEffect(() => {
     const store = { storeName: setup.store.name, storeNameAr: setup.store.nameAr };
@@ -206,9 +210,10 @@ export function SellScreen({ setup, user, session }: Props) {
         taxTotal: totals.taxTotal,
         discountTotal: totals.discountTotal,
         total: totals.total,
+        payLink: payLink ? { url: payLink.url, provider: payLink.providerLabel, amount: payLink.amount, instalments: payLink.instalments } : null,
       });
     }
-  }, [cart, totals, receipt, items, isRefund, setup]);
+  }, [cart, totals, receipt, items, isRefund, setup, payLink]);
 
   /** Puts this sale aside so the next customer can be served. */
   const park = async () => {
@@ -871,6 +876,7 @@ export function SellScreen({ setup, user, session }: Props) {
           total={totals.total}
           cashierId={user.id}
           onDone={finish}
+          onPayLink={setPayLink}
           onCancel={() => {
             setPaying(false);
             if (split) {
