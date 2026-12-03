@@ -5,7 +5,7 @@ import { ManagerPin, type RemoteAsk } from "../components/ManagerPin.js";
 import { StrandedCards } from "../components/StrandedCards.js";
 import { Modal } from "../components/Modal.js";
 import { Toast } from "../components/Toast.js";
-import { maskGiftCard, parseScaleBarcode } from "@pos/core";
+import { maskGiftCard, parseScaleBarcode, SERVICE_CHARGE_AR, serviceChargePct } from "@pos/core";
 import {
   addCode,
   addGiftCard,
@@ -18,8 +18,10 @@ import {
   removeCode,
   removeLine,
   repriceCart,
+  serviceChargeRate,
   setCustomer,
   updateLine,
+  withServiceCharge,
   type Cart,
   type SellableItem,
 } from "../lib/cart.js";
@@ -162,7 +164,13 @@ export function SellScreen({ setup, user, session }: Props) {
     );
   }, [items, search, categoryId]);
 
-  const totals = useMemo(() => cartTotals(promoted.cart, taxes), [promoted, taxes]);
+  // The bill as it is paid: the goods plus the store's service charge, when it applies.
+  const charged = useMemo(() => withServiceCharge(promoted.cart, setup.store), [promoted, setup.store]);
+  const totals = useMemo(() => cartTotals(charged, taxes), [charged, taxes]);
+  const chargeIdx = charged.lines.length > promoted.cart.lines.length ? charged.lines.length - 1 : -1;
+  const chargeLine = chargeIdx >= 0 ? totals.lines[chargeIdx] : null;
+  // The subtotal is the goods; the charge has its own row below it.
+  const goodsNet = totals.subtotalNet - (chargeLine?.net ?? 0);
   const promoTotal = promoted.applied.reduce((s, a) => s + a.amount, 0);
   const isRefund = cart.refundOfOrderId !== null;
 
@@ -174,6 +182,19 @@ export function SellScreen({ setup, user, session }: Props) {
     if (user.role !== "cashier") apply(user.id);
     else setApproval({ reason, ask: { ...ask, userId: user.id }, apply });
   };
+
+  /** A manager takes the service charge off this bill (a complaint, a staff meal), or puts it back. */
+  const waiveCharge = () => {
+    const amount = chargeLine?.gross ?? 0;
+    const summary = `Take off the service charge, AED ${money(amount)}${cart.tableName ? ` (${cart.tableName})` : ""}`;
+    withManager(t("Remove the service charge"), { kind: "discount", summary, amount }, (approvedBy, approvalId) => {
+      setCart((c) => ({ ...c, serviceChargeOffBy: approvedBy }));
+      void logTillEvent({ kind: "discount", sessionId: session.id, userId: user.id, approvedBy, approvalId, summary, amount, details: { serviceCharge: true } });
+    });
+  };
+  const restoreCharge = () => setCart((c) => ({ ...c, serviceChargeOffBy: undefined }));
+  // Whether the store would charge this bill, so a waived charge can be shown and put back.
+  const chargeWaived = !!cart.serviceChargeOffBy && serviceChargeRate({ ...cart, serviceChargeOffBy: undefined }, setup.store) > 0;
 
   // A payment link waiting for the customer: its QR code goes on the customer display too.
   const [payLink, setPayLink] = useState<PayLink | null>(null);
@@ -199,9 +220,9 @@ export function SellScreen({ setup, user, session }: Props) {
         kind: "cart",
         ...store,
         refund: isRefund,
-        lines: cart.lines.map((l, i) => ({
+        lines: charged.lines.map((l, i) => ({
           name: l.name,
-          nameAr: l.variantId ? (arabic.get(l.variantId) ?? null) : null,
+          nameAr: l.variantId ? (arabic.get(l.variantId) ?? null) : l.serviceChargeBp ? `${SERVICE_CHARGE_AR} ${serviceChargePct(l.serviceChargeBp)}%` : null,
           qty: l.qty,
           uom: l.uom,
           gross: totals.lines[i]?.gross ?? 0,
@@ -213,7 +234,7 @@ export function SellScreen({ setup, user, session }: Props) {
         payLink: payLink ? { url: payLink.url, provider: payLink.providerLabel, amount: payLink.amount, instalments: payLink.instalments } : null,
       });
     }
-  }, [cart, totals, receipt, items, isRefund, setup, payLink]);
+  }, [cart, charged, totals, receipt, items, isRefund, setup, payLink]);
 
   /** Puts this sale aside so the next customer can be served. */
   const park = async () => {
@@ -264,10 +285,11 @@ export function SellScreen({ setup, user, session }: Props) {
    * Saves the table's bill for the other tills. If another till changed it meanwhile, both
    * sets of items are kept. Returns false when it could not be saved.
    */
+  const billTotal = (c: Cart) => cartTotals(withServiceCharge(c, setup.store), taxes).total;
   const persistTab = async (c: Cart): Promise<Cart | null> => {
     if (!c.tabId) return c;
     try {
-      const saved = await saveTab(c, cartTotals(c, taxes).total, user.id);
+      const saved = await saveTab(c, billTotal(c), user.id);
       setCart((now) => (now.tabId === saved.tabId ? { ...now, tabVersion: saved.tabVersion, tableName: saved.tableName } : now));
       return saved;
     } catch (err) {
@@ -280,7 +302,7 @@ export function SellScreen({ setup, user, session }: Props) {
           kitchenVoids: [...(server.kitchenVoids ?? []), ...(c.kitchenVoids ?? [])],
         };
         try {
-          const saved = await saveTab(merged, cartTotals(merged, taxes).total, user.id);
+          const saved = await saveTab(merged, billTotal(merged), user.id);
           setCart(saved);
           setNotice(t("Another till changed this table. Both sets of items are kept; check the bill."));
           return saved;
@@ -740,7 +762,7 @@ export function SellScreen({ setup, user, session }: Props) {
         <div className="totals">
           <div>
             <span>{t("Subtotal (excl. VAT)")}</span>
-            <span>{money(totals.subtotalNet)}</span>
+            <span>{money(goodsNet)}</span>
           </div>
           {promoted.applied.map((a) => (
             <div key={a.promotionId} className="promo">
@@ -755,6 +777,30 @@ export function SellScreen({ setup, user, session }: Props) {
             <div>
               <span>{t("Discounts")}</span>
               <span>-{money(Math.abs(totals.discountTotal - promoTotal))}</span>
+            </div>
+          )}
+          {chargeLine && (
+            <div className="svc">
+              <span>
+                {t("Service charge {pct}%", { pct: serviceChargePct(chargeLine.serviceChargeBp ?? 0) })}
+                {!isRefund && (
+                  <button type="button" className="link" onClick={waiveCharge}>
+                    {t("Remove")}
+                  </button>
+                )}
+              </span>
+              <span>{money(chargeLine.net)}</span>
+            </div>
+          )}
+          {chargeWaived && (
+            <div className="svc off">
+              <span>
+                {t("Service charge removed")}
+                <button type="button" className="link" onClick={restoreCharge}>
+                  {t("Put back")}
+                </button>
+              </span>
+              <span>{money(0)}</span>
             </div>
           )}
           <div>
@@ -871,7 +917,7 @@ export function SellScreen({ setup, user, session }: Props) {
       {paying && (
         <PaymentDialog
           setup={setup}
-          cart={promoted.cart}
+          cart={charged}
           promotions={promoted.applied}
           total={totals.total}
           cashierId={user.id}

@@ -667,3 +667,18 @@ small.block { display: block; }
 .table-guest-order { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--warn); color: var(--surface); font-size: 13px; font-weight: 700; }
 .web-order-lines { list-style: none; margin: var(--space-1) 0 0; padding: 0; font-size: var(--text-sm); }
 .web-order.table, .web-order.kiosk { border-inline-start: 4px solid var(--warn); }
+
+/* Service charge row and the tip step. */
+.totals .svc { align-items: center; }
+.chip.on:hover:not(:disabled) { background: var(--fg); }
+.totals .svc span:first-child { display: inline-flex; align-items: center; gap: var(--space-2); }
+.totals .svc .link { margin-top: 0; min-height: 28px; padding: 0 var(--space-2); font-size: var(--text-sm); }
+.totals .svc.off { color: var(--muted); }
+.tip { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); display: grid; gap: var(--space-3); min-width: 0; }
+.tip legend { font-weight: 600; padding: 0 var(--space-2); }
+.tip-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.tip-chips .chip { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-1) 14px; line-height: 1.2; }
+.tip-chips .chip small { font-variant-numeric: tabular-nums; opacity: 0.8; }
+.tip-row { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: var(--space-3); align-items: center; }
+.tip-row input, .tip-row select { min-width: 0; }
+.tip .small { margin: 0; font-size: var(--text-sm); }

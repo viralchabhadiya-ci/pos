@@ -501,6 +501,17 @@ export const AR: Record<string, string> = {
   "This payment method is not set up. Ask the owner to switch it on again.": "طريقة الدفع هذه غير مُعدّة. اطلب من المالك تفعيلها مرة أخرى.",
   "A refund goes back to {method} only from the original sale.": "يُعاد المبلغ إلى {method} من عملية البيع الأصلية فقط.",
   "The original sale was not paid with {method}. Refund it another way.": "لم تُدفع عملية البيع الأصلية عبر {method}. استرد المبلغ بطريقة أخرى.",
+  "Service charge {pct}%": "رسوم الخدمة {pct}٪",
+  "Service charge removed": "تمت إزالة رسوم الخدمة",
+  "Remove the service charge": "إزالة رسوم الخدمة",
+  "Put back": "إعادتها",
+  "Tip for staff": "إكرامية للموظفين",
+  "No tip": "بدون إكرامية",
+  "Other amount": "مبلغ آخر",
+  "Tip goes to": "الإكرامية إلى",
+  "Bill {bill} + tip {tip}": "الفاتورة {bill} + الإكرامية {tip}",
+  "That tip is more than the bill. Check the amount.": "الإكرامية أكبر من الفاتورة. تحقق من المبلغ.",
+  "The tip is fixed once a card or link payment is taken.": "لا يمكن تغيير الإكرامية بعد الدفع بالبطاقة أو الرابط.",
 };
 
 function load(): Lang {

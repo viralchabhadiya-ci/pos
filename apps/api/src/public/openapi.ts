@@ -90,6 +90,7 @@ const schemas: Record<string, Schema> = {
     tax: fils("VAT"),
     gross: fils("Line amount with VAT"),
     giftCardCode: nstr("Set when the line sells a gift card"),
+    serviceChargeBp: nint("Set on the service charge line: its rate in basis points (1000 = 10%)"),
     note: nstr(),
   }),
   Payment: obj({
@@ -120,6 +121,7 @@ const schemas: Record<string, Schema> = {
     taxTotal: fils("VAT"),
     total: fils("To pay, VAT included; negative on refunds"),
     cashRounding: fils("Cash rounding to the nearest 25 fils"),
+    tip: fils("A tip paid with the bill, for staff. Not part of the total: no VAT, not a sale"),
     createdAt: time("When the till rang it up"),
     syncedAt: time("When it reached the server; tills that were offline sync late"),
     lines: { type: "array", items: ref("OrderLine") },

@@ -67,6 +67,8 @@ const HQ_WRITE = [
   /^\/delivery-channels(\/|$)/,
   // Which online payment providers the business takes, and its limits.
   /^\/online-payments$/,
+  // Service charge and tips are set by head office for every store.
+  /^\/service-charge(\/|$)/,
 ];
 
 /**

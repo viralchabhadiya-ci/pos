@@ -7,7 +7,7 @@ import { receiptUrl } from "../lib/display.js";
 import { db, type DeviceSetup, type LocalOrder, type User } from "../lib/db.js";
 import { money, qtyText } from "../lib/format.js";
 import { t } from "../lib/i18n.js";
-import { maskGiftCard } from "@pos/core";
+import { maskGiftCard, SERVICE_CHARGE_AR, serviceChargePct } from "@pos/core";
 import { getReceiptLang, needsDrawer, paymentLabel, printOnHub, receiptDoc } from "../lib/print.js";
 import { useSyncStatus } from "../lib/useSync.js";
 
@@ -117,7 +117,17 @@ export function ReceiptView({
         {refund && <div>Ref. invoice: {original?.number ?? order.refundOfOrderId}</div>}
         <div>Cashier: {cashier.name}</div>
         <hr />
-        {order.totals.lines.map((l) => (
+        {order.totals.lines.map((l) => l.serviceChargeBp ? (
+          <div key={l.id} className="r-line">
+            <div>
+              {l.name} / <bdi lang="ar">{SERVICE_CHARGE_AR}</bdi>
+            </div>
+            <div className="r-row">
+              <span>{serviceChargePct(l.serviceChargeBp)}% of the bill</span>
+              <span>{money(l.gross)}</span>
+            </div>
+          </div>
+        ) : (
           <div key={l.id} className="r-line">
             <div>
               {l.name}
@@ -161,12 +171,22 @@ export function ReceiptView({
           <span>Total AED / الإجمالي</span>
           <span>{money(order.totals.total)}</span>
         </div>
-        {order.payment.cashRounding !== 0 && (
+        {order.tip && (
+          <div className="r-row">
+            <span>
+              Tip for staff / <bdi lang="ar">إكرامية للموظفين</bdi>
+            </span>
+            <span>{money(order.tip.amount)}</span>
+          </div>
+        )}
+        {(order.payment.cashRounding !== 0 || order.tip) && (
           <>
-            <div className="r-row">
-              <span>Cash rounding</span>
-              <span>{money(order.payment.cashRounding)}</span>
-            </div>
+            {order.payment.cashRounding !== 0 && (
+              <div className="r-row">
+                <span>Cash rounding</span>
+                <span>{money(order.payment.cashRounding)}</span>
+              </div>
+            )}
             <div className="r-row r-total">
               <span>Payable / المبلغ المستحق</span>
               <span>{money(order.payment.due)}</span>

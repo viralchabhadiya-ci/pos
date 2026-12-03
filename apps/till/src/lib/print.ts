@@ -1,4 +1,4 @@
-import { maskGiftCard } from "@pos/core";
+import { maskGiftCard, SERVICE_CHARGE_AR, serviceChargePct } from "@pos/core";
 import type { Block, ReceiptDoc } from "@pos/escpos";
 import { request } from "./api.js";
 import { forPrinter } from "./raster.js";
@@ -67,6 +67,13 @@ export function receiptDoc(
     const uom = Number.isInteger(l.qty) ? "unit" : "kg";
     const off = l.lineDiscount + (l.promoDiscount ?? 0);
     const discount = off ? ` (-${money(Math.abs(off))})` : "";
+    if (l.serviceChargeBp) {
+      // The service charge is a share of the bill, not a quantity at a price.
+      blocks.push({ type: "text", text: l.name });
+      if (ar) blocks.push({ type: "text", text: `${SERVICE_CHARGE_AR} ${serviceChargePct(l.serviceChargeBp)}%` });
+      blocks.push({ type: "row", left: `  ${L(`${serviceChargePct(l.serviceChargeBp)}% of the bill`, `${serviceChargePct(l.serviceChargeBp)}٪ من الفاتورة`)}`, right: money(l.gross) });
+      continue;
+    }
     blocks.push({ type: "text", text: l.giftCardCode ? `${l.name} ${maskGiftCard(l.giftCardCode)}` : l.name });
     if (l.giftCardCode) blocks.push({ type: "text", text: `  ${L("Outside the scope of VAT", "خارج نطاق الضريبة")}` });
     const nameAr = ar ? opts.arabicNames?.get(variants.get(l.id) ?? "") : null;
@@ -85,11 +92,11 @@ export function receiptDoc(
     blocks.push({ type: "row", left: L(`VAT ${t.rateBp / 100}%`, `ضريبة القيمة المضافة ${t.rateBp / 100}%`), right: money(t.tax) });
   }
   blocks.push({ type: "row", left: L("Total AED", "الإجمالي درهم"), right: money(order.totals.total), bold: true });
-  if (order.payment.cashRounding !== 0) {
-    blocks.push(
-      { type: "row", left: L("Cash rounding", "تقريب نقدي"), right: money(order.payment.cashRounding) },
-      { type: "row", left: L("Payable AED", "المبلغ المستحق درهم"), right: money(order.payment.due), bold: true },
-    );
+  // A tip is for the staff, outside the bill and its VAT; the guest pays it with the bill.
+  if (order.tip) blocks.push({ type: "row", left: L("Tip for staff", "إكرامية للموظفين"), right: money(order.tip.amount) });
+  if (order.payment.cashRounding !== 0) blocks.push({ type: "row", left: L("Cash rounding", "تقريب نقدي"), right: money(order.payment.cashRounding) });
+  if (order.payment.cashRounding !== 0 || order.tip) {
+    blocks.push({ type: "row", left: L("Payable AED", "المبلغ المستحق درهم"), right: money(order.payment.due), bold: true });
   }
   blocks.push({ type: "rule" });
   for (const p of order.payments) {
@@ -144,6 +151,7 @@ export function shiftReportDoc(
     { type: "row", left: "VAT", right: money(summary.taxTotal) },
     { type: "rule" },
   ];
+  if (summary.tips) blocks.push({ type: "row", left: "Tips for staff (in payments)", right: money(summary.tips) }, { type: "rule" });
   for (const [kind, amount] of Object.entries(summary.byKind)) blocks.push({ type: "row", left: label[kind] ?? kind, right: money(amount) });
   blocks.push(
     { type: "rule" },

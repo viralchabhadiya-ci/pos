@@ -22,6 +22,7 @@ export const ACCOUNT_KEYS = [
   "card",
   "otherPayments",
   "giftCards",
+  "tips",
   "storeCredit",
   "loyalty",
   "rounding",
@@ -46,6 +47,8 @@ export const DEFAULT_ACCOUNTS: Record<AccountKey, Account> = {
   otherPayments: { code: "1020", name: "Other payments clearing" },
   // Paying with a gift card or store credit uses up money already owed to the customer.
   giftCards: { code: "2300", name: "Gift cards outstanding" },
+  // Tips are paid in by customers and owed to the staff: not sales, no VAT.
+  tips: { code: "2320", name: "Tips owed to staff" },
   storeCredit: { code: "2310", name: "Store credit owed to customers" },
   loyalty: { code: "4050", name: "Loyalty points redeemed" },
   rounding: { code: "4900", name: "Cash rounding" },

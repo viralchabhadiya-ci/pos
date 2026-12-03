@@ -307,7 +307,7 @@ export async function hqRoutes(app: FastifyInstance) {
               COALESCE(SUM(ol.net), 0)::int AS net
          FROM stores s
          LEFT JOIN orders o ON o.store_id = s.id AND (o.created_at AT TIME ZONE s.timezone)::date BETWEEN $2::date AND $3::date
-         LEFT JOIN order_lines ol ON ol.order_id = o.id AND ol.gift_card_code IS NULL
+         LEFT JOIN order_lines ol ON ol.order_id = o.id AND ol.gift_card_code IS NULL AND ol.service_charge_bp IS NULL
         WHERE s.tenant_id = $1 AND s.ownership = 'franchise'
         GROUP BY s.id ORDER BY s.code`,
       [ctx.tenantId, q.from, q.to],

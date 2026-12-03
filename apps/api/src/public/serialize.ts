@@ -38,7 +38,7 @@ export async function loadOrders(db: Db | Tx, tenantId: string, ids: string[]) {
   const orders = await db.query(
     `SELECT o.id, o.number, o.refund_of_order_id, o.store_id, s.code AS store_code, o.register_id, o.session_id,
               o.cashier_id, u.name AS cashier_name, o.customer_id, cu.name AS customer_name, t.currency,
-              o.amount_total, o.discount_total, o.subtotal_net, o.tax_total, o.total, o.cash_rounding, o.created_at, o.synced_at
+              o.amount_total, o.discount_total, o.subtotal_net, o.tax_total, o.total, o.cash_rounding, o.tip, o.created_at, o.synced_at
          FROM orders o JOIN stores s ON s.id = o.store_id JOIN tenants t ON t.id = o.tenant_id
          JOIN users u ON u.id = o.cashier_id LEFT JOIN customers cu ON cu.id = o.customer_id
         WHERE o.tenant_id = $1 AND o.id = ANY($2)`,
@@ -47,7 +47,7 @@ export async function loadOrders(db: Db | Tx, tenantId: string, ids: string[]) {
   const lines = await db.query(
     `SELECT l.order_id, l.id, l.line_no, l.variant_id, v.product_id, v.sku, v.barcode, l.name, l.qty, l.unit_price,
               l.discount_bp, l.line_discount, l.order_discount, l.promo_discount, l.promotion_id, l.tax_id, l.tax_rate_bp,
-              l.net, l.tax, l.gross, l.gift_card_code, l.note
+              l.net, l.tax, l.gross, l.gift_card_code, l.service_charge_bp, l.note
          FROM order_lines l LEFT JOIN variants v ON v.id = l.variant_id
         WHERE l.order_id = ANY($1) ORDER BY l.order_id, l.line_no`,
     [ids],
@@ -80,6 +80,7 @@ export async function loadOrders(db: Db | Tx, tenantId: string, ids: string[]) {
         tax: l.tax,
         gross: l.gross,
         giftCardCode: l.gift_card_code,
+        serviceChargeBp: l.service_charge_bp,
         note: l.note,
       },
     ]);
@@ -121,6 +122,7 @@ export async function loadOrders(db: Db | Tx, tenantId: string, ids: string[]) {
         taxTotal: o.tax_total,
         total: o.total,
         cashRounding: o.cash_rounding,
+        tip: o.tip,
         createdAt: iso(o.created_at),
         syncedAt: iso(o.synced_at),
         lines: linesBy.get(o.id) ?? [],

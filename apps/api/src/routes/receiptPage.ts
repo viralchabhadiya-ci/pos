@@ -79,7 +79,7 @@ export async function receiptPageRoutes(app: FastifyInstance) {
         (l) =>
           `<tr><td>${esc(l.name)}${(l.modifiers ?? []).map((x: { name: string; price: number }) => `<br><small class="muted">+ ${esc(x.name)}${x.price ? ` ${m(x.price)}` : ""}</small>`).join("")}${l.note ? `<br><small class="muted">${esc(l.note)}</small>` : ""}${
             l.gift_card_code ? `<br><small class="muted">Card ${esc(maskGiftCard(l.gift_card_code))} · outside the scope of VAT</small>` : ""
-          }<br><small class="muted">${m(l.unit_price)} each${
+          }<br><small class="muted">${l.service_charge_bp ? `${l.service_charge_bp / 100}% of the bill` : `${m(l.unit_price)} each`}${
             l.line_discount + l.promo_discount + l.order_discount ? ` · discount ${m(Math.abs(l.line_discount + l.promo_discount + l.order_discount))}` : ""
           }</small></td><td class="n">${qty(l.qty)}</td><td class="n">${m(l.gross)}</td></tr>`,
       )
@@ -91,6 +91,7 @@ export async function receiptPageRoutes(app: FastifyInstance) {
     ${vat.rows.map((v) => `<dt>VAT ${v.tax_rate_bp === null ? "0" : v.tax_rate_bp / 100}%</dt><dd>${m(v.tax)}</dd>`).join("")}
     <dt class="grand">Total AED</dt><dd class="grand">${m(o.total)}</dd>
     ${o.cash_rounding ? `<dt>Cash rounding</dt><dd>${m(o.cash_rounding)}</dd>` : ""}
+    ${o.tip > 0 ? `<dt>Tip for staff · إكرامية</dt><dd>${m(o.tip)}</dd>` : ""}
   </dl>
   <dl class="pays">${pays.rows
     .map(

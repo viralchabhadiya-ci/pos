@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CardPanel } from "../components/CardPanel.js";
 import { LinkPanel } from "../components/LinkPanel.js";
 import { StoredValuePanel } from "../components/StoredValuePanel.js";
+import { TipPanel } from "../components/TipPanel.js";
 import { giftCardError, releaseGiftCard } from "../lib/giftCards.js";
 import { useLoyalty } from "../lib/loyalty.js";
 import { paymentLabel } from "../lib/print.js";
@@ -76,9 +77,16 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
   // Money that already moved on the terminal or a customer's phone can only be refunded, not dropped.
   const cardPaid = payments.some((p) => p.cardTransactionId || p.payLinkId);
 
-  const check = checkPayments(total, payments, step);
+  // The tip is asked for at payment, on top of the bill: not on refunds or a platform's orders.
+  const tipsOn = !!setup.store.tipsEnabled && !refund && !cart.delivery && total > 0;
+  const staff = useLiveQuery(() => db.users.filter((u) => u.active).toArray(), []) ?? [];
+  const [tipAmount, setTipAmount] = useState(0);
+  const [tipStaffId, setTipStaffId] = useState(cashierId);
+  const tip = tipsOn ? tipAmount : 0;
+
+  const check = checkPayments(total + tip, payments, step);
   // What is still due if the next payment is cash (cash rounding applies only to all-cash orders).
-  const dueIfCash = checkPayments(total, [...payments, { id: "x", methodId: "x", kind: "cash", amount: 0 }], step).remaining;
+  const dueIfCash = checkPayments(total + tip, [...payments, { id: "x", methodId: "x", kind: "cash", amount: 0 }], step).remaining;
 
   const addPayment = async (method: PaymentMethod, tenderedOverride?: number) => {
     setError(null);
@@ -202,7 +210,7 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
   const finish = async () => {
     setBusy(true);
     try {
-      onDone(await completeOrder(cart, payments, cashierId, orderId, promotions));
+      onDone(await completeOrder(cart, payments, cashierId, orderId, promotions, tip > 0 ? { amount: tip, staffId: tipStaffId } : null));
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -243,6 +251,18 @@ export function PaymentDialog({ setup, cart, promotions = [], total, cashierId, 
             {t(check.complete ? "Paid in full" : refund ? "To refund" : "Amount due")}
             <strong>{aed(Math.abs(check.complete ? check.due : check.remaining))}</strong>
           </p>
+          {tipsOn && (
+            <TipPanel
+              total={total}
+              presets={setup.store.tipPresets ?? [500, 1000, 1500]}
+              tip={tipAmount}
+              staffId={tipStaffId}
+              staff={staff.map((u) => ({ id: u.id, name: u.name }))}
+              locked={cardPaid}
+              onTip={setTipAmount}
+              onStaff={setTipStaffId}
+            />
+          )}
           {check.cashRounding !== 0 && <p className="muted">{t("Cash rounding {amount}", { amount: money(check.cashRounding) })}</p>}
           <ul className="paylist">
             {payments.map((p) => (

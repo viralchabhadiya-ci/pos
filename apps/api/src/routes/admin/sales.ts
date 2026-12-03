@@ -68,7 +68,7 @@ export async function salesRoutes(app: FastifyInstance) {
       `SELECT o.id, o.number, o.created_at AS "createdAt", o.synced_at AS "syncedAt",
               o.amount_total AS "amountTotal", o.discount_total AS "discountTotal", o.subtotal_net AS "subtotalNet",
               o.tax_total AS "taxTotal", o.total, o.cash_rounding AS "cashRounding", o.order_discount_bp AS "orderDiscountBp",
-              o.totals_mismatch AS "totalsMismatch", o.points_earned AS "pointsEarned",
+              o.totals_mismatch AS "totalsMismatch", o.points_earned AS "pointsEarned", o.tip, tu.name AS "tipStaffName",
               s.name AS "storeName", r.name AS "registerName", u.name AS "cashierName",
               c.name AS "customerName", c.phone AS "customerPhone",
               o.refund_of_order_id AS "refundOfId", ro.number AS "refundOfNumber",
@@ -79,6 +79,7 @@ export async function salesRoutes(app: FastifyInstance) {
          JOIN registers r ON r.id = o.register_id
          JOIN users u ON u.id = o.cashier_id
          LEFT JOIN customers c ON c.id = o.customer_id
+         LEFT JOIN users tu ON tu.id = o.tip_staff_id
          LEFT JOIN orders ro ON ro.id = o.refund_of_order_id
         WHERE o.id = $1 AND o.tenant_id = $2 AND ($3::uuid[] IS NULL OR o.store_id = ANY($3::uuid[]))`,
       [req.params.id, ctx.tenantId, ctx.storeIds],
@@ -88,7 +89,7 @@ export async function salesRoutes(app: FastifyInstance) {
     const lines = await app.db.query(
       `SELECT line_no AS "lineNo", name, qty, unit_price AS "unitPrice", discount_bp AS "discountBp",
               line_discount + promo_discount + order_discount AS discount, tax_rate_bp AS "taxRateBp", net, tax, gross, note,
-              gift_card_code AS "giftCardCode"
+              gift_card_code AS "giftCardCode", service_charge_bp AS "serviceChargeBp"
          FROM order_lines WHERE order_id = $1 ORDER BY line_no`,
       [order.id],
     );

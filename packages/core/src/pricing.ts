@@ -31,7 +31,15 @@ export interface LineInput {
   promotionId?: string | null;
   /** Tax applied to the line; null for out-of-scope items. */
   taxId: string | null;
+  /**
+   * Set on a service charge line: this rate (1000 = 10%) of the bill's goods before VAT. Its
+   * amount is worked out here from the other lines, so unitPrice is ignored; VAT is added on top.
+   */
+  serviceChargeBp?: number;
 }
+
+/** A line that sells goods or services, not a gift card or a service charge. */
+export const isGoodsLine = (l: { giftCardCode?: string | null; serviceChargeBp?: number | null }) => !l.giftCardCode && !l.serviceChargeBp;
 
 export interface PricingContext {
   taxes: Record<string, TaxRate>;
@@ -82,6 +90,39 @@ export function normalizeQty(qty: number): number {
  * server; the server's result is the one that is stored.
  */
 export function priceOrder(inputs: LineInput[], ctx: PricingContext): OrderTotals {
+  const goods = inputs.filter((l) => !l.serviceChargeBp);
+  const priced = priceGoods(goods, ctx);
+  // A service charge is a share of the goods before VAT (gift cards are not goods), with VAT on top.
+  const base = priced.filter(isGoodsLine).reduce((s, l) => s + l.net, 0);
+  let next = 0;
+  const lines = inputs.map((l): PricedLine => {
+    if (!l.serviceChargeBp) return priced[next++]!;
+    const tax = l.taxId ? ctx.taxes[l.taxId] : undefined;
+    if (l.taxId && !tax) throw new Error(`Unknown tax ${l.taxId} on line ${l.id}`);
+    const net = mulDiv(base, l.serviceChargeBp, 10_000);
+    const taxAmount = tax ? mulDiv(net, tax.rateBp, 10_000) : 0;
+    const gross = net + taxAmount;
+    // One unit, negative on a refund, so the line reads like any other.
+    const qty = base < 0 ? -1 : 1;
+    return {
+      ...l,
+      qty,
+      unitPrice: Math.abs(gross),
+      discountBp: 0,
+      promotionId: null,
+      amount: gross,
+      lineDiscount: 0,
+      promoDiscount: 0,
+      orderDiscount: 0,
+      net,
+      tax: taxAmount,
+      gross,
+    };
+  });
+  return summarise(lines, ctx);
+}
+
+function priceGoods(inputs: LineInput[], ctx: PricingContext): PricedLine[] {
   const amounts = inputs.map((l) => mulDiv(l.unitPrice, Math.round(normalizeQty(l.qty) * QTY_SCALE), QTY_SCALE));
   // Gift card lines sell money at face value, so no discount ever touches them.
   const lineDiscounts = inputs.map((l, i) => (l.giftCardCode ? 0 : mulDiv(amounts[i]!, l.discountBp ?? 0, 10_000)));
@@ -102,7 +143,7 @@ export function priceOrder(inputs: LineInput[], ctx: PricingContext): OrderTotal
   );
   const orderDiscounts = allocate(orderDiscountTotal, discountable);
 
-  const lines: PricedLine[] = inputs.map((l, i) => {
+  return inputs.map((l, i) => {
     const priced = afterLine[i]! - orderDiscounts[i]!;
     const tax = l.taxId ? ctx.taxes[l.taxId] : undefined;
     if (l.taxId && !tax) throw new Error(`Unknown tax ${l.taxId} on line ${l.id}`);
@@ -130,7 +171,9 @@ export function priceOrder(inputs: LineInput[], ctx: PricingContext): OrderTotal
       gross: net + taxAmount,
     };
   });
+}
 
+function summarise(lines: PricedLine[], ctx: PricingContext): OrderTotals {
   const byTax = new Map<string, TaxSummary>();
   for (const line of lines) {
     if (!line.taxId) continue;
@@ -151,4 +194,15 @@ export function priceOrder(inputs: LineInput[], ctx: PricingContext): OrderTotal
     total: sum((l) => l.gross),
     taxes: [...byTax.values()],
   };
+}
+
+/** The rate as shown to people: 1000 is "10", 1250 is "12.50". */
+export const serviceChargePct = (bp: number): string => (bp % 100 ? (bp / 100).toFixed(2) : String(bp / 100));
+
+/** "Service charge" in Arabic, for the second language of receipts and the customer display. */
+export const SERVICE_CHARGE_AR = "رسوم الخدمة";
+
+/** The service charge line for a bill. Its amount is worked out by priceOrder. */
+export function serviceChargeLine(id: string, bp: number, taxId: string | null): LineInput {
+  return { id, variantId: null, name: `Service charge ${serviceChargePct(bp)}%`, unitPrice: 0, qty: 1, taxId, serviceChargeBp: bp };
 }
