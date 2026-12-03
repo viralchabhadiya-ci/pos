@@ -77,7 +77,7 @@ export interface Cart {
   /** The tab's version on the server when the till last loaded or saved it; 0 until first saved. */
   tabVersion?: number;
   /** Items taken off after the kitchen had them; the next kitchen ticket cancels them. */
-  kitchenVoids?: { name: string; qty: number; modifiers: string[] }[];
+  kitchenVoids?: { variantId?: string | null; name: string; qty: number; modifiers: string[] }[];
 }
 
 export const modifiersTotal = (mods: LineModifier[] | undefined) => (mods ?? []).reduce((s, m) => s + m.price, 0);

@@ -58,11 +58,12 @@ export async function pullCatalog() {
     scale?: { id: string; rules: ScaleBarcodeRule[] }[];
     modifierGroups?: never[];
     tables?: never[];
+    kitchenStations?: never[];
     store?: DeviceSetup["store"] | null;
   }>(`/sync/catalog${query}`);
   const tables = [
     db.taxes, db.categories, db.products, db.variants, db.paymentMethods, db.users, db.promotions, db.priceLists, db.priceListItems,
-    db.modifierGroups, db.diningTables, db.meta,
+    db.modifierGroups, db.diningTables, db.kitchenStations, db.meta,
   ];
   await db.transaction("rw", tables, async () => {
     await db.taxes.bulkPut(data.taxes);
@@ -77,6 +78,7 @@ export async function pullCatalog() {
     await db.priceListItems.bulkPut(data.priceListItems ?? []);
     await db.modifierGroups.bulkPut(data.modifierGroups ?? []);
     await db.diningTables.bulkPut(data.tables ?? []);
+    await db.kitchenStations.bulkPut(data.kitchenStations ?? []);
     if (data.loyalty?.length) {
       const { id: _id, ...settings } = data.loyalty[0]!;
       await db.setMeta("loyalty", settings);

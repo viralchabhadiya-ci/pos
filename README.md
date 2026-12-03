@@ -314,8 +314,28 @@ amber at 10 minutes and red at 20, and a beep for each new one.
   **Picked up** clears it; **Recall** brings back one picked up in the last hour.
 - Back office → Restaurant → Open bills shows the kitchen today: tickets, average and longest time to ready.
 
-The screen needs the connection to the cloud (through the hub when there is one). Stations (grill, bar) are not
-split yet: every kitchen screen shows the store's tickets. Migration `126_kitchen.sql`.
+The screen needs the connection to the cloud (through the hub when there is one). Migration `126_kitchen.sql`.
+
+#### Kitchen stations
+
+Back office → **Restaurant → Kitchen stations** (head office edits; a store's manager can set their own screens).
+Migration `131_kitchen_stations.sql`.
+
+- **Stations** (Grill, Bar, Cold kitchen ...) belong to the business and are the same in every store. Send a
+  **category** or a single **product** to a station; a product's own station wins over its category's (or its
+  parent category's). One station can be marked **Gets everything else**; without one, an item with no station
+  shows only on screens that show every station, and the page warns how many products that is.
+- A **Send** at the till is split by station: one kitchen ticket for each station involved, so the grill sees only
+  the burgers and the bar only the drinks. A send for one station stays a single ticket. The same send arriving
+  twice (a retry) makes nothing the second time, even if the routing changed in between. Delivery platform orders
+  are split the same way, and the platform is told the food is ready once every station has made its part.
+- On the hub's printer a send prints **one slip per station**, with the station's name at the top. This uses the
+  stations and routing the till has synced, so it works offline.
+- Each **kitchen screen** shows the stations ticked for it (back office → Kitchen stations → Kitchen screens). With
+  none ticked it is the *pass*: it shows every ticket, with the station named on each. A station's screen cannot
+  tick off or bump another station's ticket. Deleting a station sends its products back to no station and puts its
+  screens back on every ticket.
+- *Open bills → Kitchen today* shows tickets and the average time to ready for each station.
 
 ### Ordering from the table (QR) and self-order kiosks
 

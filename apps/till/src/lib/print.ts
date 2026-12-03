@@ -212,10 +212,11 @@ export async function openDrawerOnHub() {
 /** A kitchen ticket: big table name, then what to make (or stop making). */
 export function kitchenDoc(
   ticket: { label: string; guests?: number | null; lines: { name: string; qty: number; modifiers: string[]; note?: string | null }[]; createdAt: string },
-  opts: { by: string; timezone: string },
+  opts: { by: string; timezone: string; /** The station this slip is for, printed big at the top. */ station?: string | null },
 ): ReceiptDoc {
   const time = new Intl.DateTimeFormat("en-GB", { timeStyle: "short", timeZone: opts.timezone }).format(new Date(ticket.createdAt));
   const blocks: Block[] = [
+    ...(opts.station ? ([{ type: "text", text: opts.station.toUpperCase(), align: "center", bold: true, double: true }] as Block[]) : []),
     { type: "text", text: ticket.label, align: "center", bold: true, double: true },
     { type: "row", left: `${time} · ${opts.by}`, right: ticket.guests ? `${ticket.guests} guests` : "" },
     { type: "rule" },

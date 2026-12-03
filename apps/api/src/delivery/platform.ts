@@ -3,6 +3,7 @@ import { priceOrder, type TaxRate } from "@pos/core";
 import { z } from "zod";
 import { withTx, type Db, type Tx } from "../db.js";
 import { HttpError } from "../errors.js";
+import { createTickets } from "../kitchen/tickets.js";
 import { storeProducts, taxMap } from "../routes/shop.js";
 import { deliverOptionsFromEnv, postWebhook, signPayload } from "../webhooks/deliver.js";
 
@@ -243,14 +244,15 @@ export async function acceptOrder(db: Db, who: { tenantId: string; storeIds: str
     const ch = (await loadChannel(tx, w.delivery_channel_id))!;
     const prep = prepMinutes ?? ch.prep_minutes;
     await tx.query("UPDATE web_orders SET status = 'accepted', accepted_at = now(), prep_minutes = $2 WHERE id = $1", [id, prep]);
-    await tx.query(
-      `INSERT INTO kitchen_tickets (id, tenant_id, store_id, label, lines, created_by, created_at, web_order_id) VALUES ($1, $2, $3, $4, $5, $6, now(), $7)`,
-      [
-        randomUUID(), w.tenant_id, w.store_id, `${ch.name} ${w.external_code}`,
-        JSON.stringify(w.lines.map((l, i) => ({ lineId: `d${i + 1}`, name: l.name, qty: l.qty, modifiers: (l.modifiers ?? []).map((m) => m.name), note: l.note ?? null }))),
-        who.userId, id,
-      ],
-    );
+    await createTickets(tx, {
+      id: randomUUID(),
+      tenantId: w.tenant_id,
+      storeId: w.store_id,
+      webOrderId: id,
+      label: `${ch.name} ${w.external_code}`,
+      lines: w.lines.map((l, i) => ({ lineId: `d${i + 1}`, variantId: l.variantId, name: l.name, qty: l.qty, modifiers: (l.modifiers ?? []).map((m) => m.name), note: l.note ?? null })),
+      createdBy: who.userId,
+    });
     await tx.query(
       `INSERT INTO audit_log (tenant_id, user_id, action, entity, entity_id, data) VALUES ($1, $2, 'delivery.accept', 'web_order', $3, $4)`,
       [w.tenant_id, who.userId, id, JSON.stringify({ number: w.number, code: w.external_code, prepMinutes: prep })],

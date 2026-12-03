@@ -694,3 +694,11 @@ textarea { width: 100%; font: inherit; padding: var(--space-2) var(--space-3); b
   .op-table th:first-child, .op-table td:first-child { padding-inline-start: var(--space-3); }
   .op-table th:last-child, .op-table td:last-child { padding-inline-end: var(--space-3); }
 }
+
+/* Kitchen stations */
+.ks-list, .ks-screens { list-style: none; margin: 0; padding: 0; display: grid; }
+.ks-list li, .ks-screens li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.ks-list li:first-child, .ks-screens li:first-child { border-top: 0; }
+.ks-sub { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-base); }
+.ks-picks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); border: 0; margin: 0; padding: 0; min-width: 0; }
+.op-table select { max-width: 100%; }
